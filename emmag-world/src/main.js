@@ -1401,7 +1401,7 @@ const spread = () => { const [a, b] = [...pts.values()]; return Math.hypot(a.x -
 const stickEl = $('#stick'), knobEl = $('#knob');
 let tap = null;
 addEventListener('pointerdown', (e) => {
-  if (e.target.closest('button, #paint, .card, #prompt')) return;
+  if (e.target.closest('button, #paint, .card, #prompt, #bigmap, #bookpanel')) return;
   pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
   if (pts.size === 2) {
     input.x = 0; input.y = 0; stickEl.style.display = 'none';
@@ -2462,6 +2462,7 @@ const mapEl = $('#map'), mctx = mapEl.getContext('2d');
 const bigEl = $('#bigmap'), bigCanvas = $('#bigmapc'), bigCtx = bigCanvas.getContext('2d');
 let bigOpen = false, objList = [], objId = save.obj || null;
 let bigRange = 420;              // metres across the big map; pinch changes it
+let mapPanX = 0, mapPanZ = 0;    // metres the big map is dragged off the player; reset on close
 
 function youMarker(ctx, C, big) {
   const a = mapYaw, pt = (ang, r) => [C + Math.sin(ang) * r, C + Math.cos(ang) * r];
@@ -2489,7 +2490,8 @@ function rimArrow(ctx, C, dx, dz, fill) {
 // one painter, two sizes: the minimap and the big map are the same drawing
 function paintMap(ctx, S, RANGE, big = false) {
   if (inCave && caveRoom) return paintCave(ctx, S, big);
-  const C = S / 2, px = player.position.x, pz = player.position.z;
+  // the big map can be dragged around; the minimap always stays on her
+  const C = S / 2, px = player.position.x + (big ? mapPanX : 0), pz = player.position.z + (big ? mapPanZ : 0);
   ctx.clearRect(0, 0, S, S);
   // the arrow keeps its old size and stays centred on C, so its nose is n px
   // ahead of C. shift the projection by that many metres instead: the nose is
@@ -2580,7 +2582,8 @@ function paintMap(ctx, S, RANGE, big = false) {
   ctx.textAlign = 'center'; ctx.fillStyle = 'rgba(255,255,255,.75)';
   ctx.fillText('N', C, big ? 18 : 11);
 
-  youMarker(ctx, C, big);
+  const [ux, uz] = at(player.position.x, player.position.z);
+  ctx.save(); ctx.translate(ux - C, uz - C); youMarker(ctx, C, big); ctx.restore();
 }
 
 // the room under the hill has its own little map
@@ -2638,7 +2641,7 @@ function openBig() {
   bigCanvas.width = bigCanvas.height = Math.round(s * Math.min(devicePixelRatio || 1, 2));
   renderBig();
 }
-function closeBig() { bigOpen = false; bigEl.hidden = true; }
+function closeBig() { bigOpen = false; bigEl.hidden = true; mapPanX = mapPanZ = 0; bigRange = 420; }
 function renderBig() {
   paintMap(bigCtx, bigCanvas.width, bigRange, true);
   const wrap = $('#bigchips');
@@ -2650,18 +2653,27 @@ mapEl.onclick = () => (bigOpen ? closeBig() : openBig());
 // pinch to zoom the big map: two fingers, or a wheel on a desktop
 {
   const pts = new Map();
-  let d0 = 0, r0 = 420;
+  let d0 = 0, r0 = 420, panId = null, lastX = 0, lastY = 0;
   const spread = () => { const [a, b] = [...pts.values()]; return Math.hypot(a.x - b.x, a.y - b.y); };
   const clampR = (v) => Math.max(90, Math.min(900, v));
+  const metresPerPx = () => bigRange / (bigCanvas.getBoundingClientRect().width / 2);
   bigCanvas.addEventListener('pointerdown', (e) => {
     try { bigCanvas.setPointerCapture(e.pointerId); } catch { /* synthetic or stale pointer */ }
     pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
-    if (pts.size === 2) { d0 = spread(); r0 = bigRange; }
+    if (pts.size === 2) { d0 = spread(); r0 = bigRange; panId = null; return; }
+    panId = e.pointerId; lastX = e.clientX; lastY = e.clientY;
   });
   bigCanvas.addEventListener('pointermove', (e) => {
     if (!pts.has(e.pointerId)) return;
     pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
-    if (pts.size === 2 && d0 > 12) { bigRange = clampR(r0 * d0 / spread()); renderBig(); }
+    if (pts.size === 2 && d0 > 12) { bigRange = clampR(r0 * d0 / spread()); renderBig(); return; }
+    // one finger drags the map: the paper follows the finger, the world slides under it
+    if (e.pointerId !== panId) return;
+    const k = metresPerPx();
+    mapPanX -= (e.clientX - lastX) * k;
+    mapPanZ -= (e.clientY - lastY) * k;
+    lastX = e.clientX; lastY = e.clientY;
+    renderBig();
   });
   const lift = (e) => { pts.delete(e.pointerId); if (pts.size < 2) d0 = 0; };
   bigCanvas.addEventListener('pointerup', lift);
@@ -6806,7 +6818,12 @@ function tick() {
     Math.sin(camPitch),
     Math.cos(camYaw) * Math.cos(camPitch),
   ).normalize();
-  if (!CAM_SOLID.length) for (const k of ['tree0', 'tree1', 'tree2', 'rockFlat', 'rockB', 'rockC']) if (pools[k]) CAM_SOLID.push(pools[k]);
+  // pools load one at a time: register whichever have arrived, every frame, or the
+  // ones that resolve later never occlude the camera and she vanishes behind them
+  for (const k of ['tree0', 'tree1', 'tree2', 'rockFlat', 'rockB', 'rockC']) {
+    const p = pools[k];
+    if (p && !CAM_SOLID.includes(p)) CAM_SOLID.push(p);
+  }
   camRay.camera = camera;
   camRay.set(lookAt, off);
   // meshes only: hidden sprites (glow worms, mist) still raycast, and one parked
@@ -7176,6 +7193,8 @@ if (DBG) window.__w = {
   caveDoors: () => (caveRoom ? caveRoom.doors.map((d) => ({ id: d.id, kind: d.kind, open: d.open, plug: d.g ? d.g.visible : null, arch: d.ring ? d.ring.visible : null })) : []),
   caveSolids: () => (caveRoom && caveRoom.solids ? caveRoom.solids.map((r) => ({ x: +r.x.toFixed(1), z: +r.z.toFixed(1), r: +r.r.toFixed(2) })) : []),
   bigR: () => bigRange,
+  pan: () => [+mapPanX.toFixed(1), +mapPanZ.toFixed(1)],
+  solid: () => CAM_SOLID.length,
   beacon: () => (caveRoom ? [...caveRoom.beacons.entries()].map(([id, b]) => ({ id, perma: b.perma, v: b.g.visible, t: +b.t.toFixed(1), i: +b.l.intensity.toFixed(2), x: +b.g.position.x.toFixed(1), z: +b.g.position.z.toFixed(1) })) : []),
   cdoor: (id) => { const d = caveRoom && caveRoom.doors.find((x) => x.id === id); if (d) caveDoorOpen(d); },
   caveGround: (x, z) => caveGround(x, z),

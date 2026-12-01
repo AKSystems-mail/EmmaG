@@ -62,7 +62,8 @@
   #toast::before { content:''; position:absolute; inset:3px; border-radius:17px; border:1px solid rgba(255,255,255,.85); }
   #toast.on { opacity:1; transform:translateX(-50%) translateY(0) scale(1); }
 
-  #gate { position:fixed; inset:0; display:none; place-items:center; background:rgba(12,10,26,.55); backdrop-filter:blur(6px); }
+  /* above the HUD buttons (6): a question is modal, or a kid taps Camp over the card */
+  #gate { position:fixed; inset:0; display:none; place-items:center; background:rgba(12,10,26,.55); backdrop-filter:blur(6px); z-index:8; }
   #gate.on { display:grid; }
   .card { width:min(520px,88vw); padding:26px 26px 22px; border-radius:26px; text-align:center;
     background:linear-gradient(170deg,#2a1c4a,#1c1233); box-shadow:0 24px 70px rgba(0,0,0,.5);
