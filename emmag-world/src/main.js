@@ -813,11 +813,10 @@ function addShell(g) {
   if (g.userData.old) { g.remove(g.userData.old); g.userData.old = null; }
   const s = new THREE.Mesh(geo, SEASON === 'winter' ? iglooMat : shellMat);
   if (SEASON === 'winter') {
-    // the igloo's own entrance tunnel runs across its local x, so a quarter turn
-    // points it at the approach
+    // the tunnel runs along the model's local +z, the same way the cave group
+    // already faces -- any turn here puts the door in the side of the hill
     s.scale.setScalar(1.15);
     s.position.set(0, -0.4, 1.2);
-    s.rotation.y = Math.PI / 2;
   } else {
     s.scale.setScalar(SHELL.s);
     s.position.set(0, SHELL.y, SHELL.z);
