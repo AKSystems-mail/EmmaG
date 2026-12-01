@@ -3923,9 +3923,11 @@ function pondExtras(pd) {
     pd.boat = { g: b, x: pd.x - 2.8, z: pd.z + pd.r * 0.95 };
   }
 
-  // fish: dark shapes under the surface
+  // fish: dark shapes under the surface.  Not in winter: there is nothing to swim
+  // under a lid of ice, and the half-sunk spheres poke through it and read as
+  // leaves sliding across the frozen pond
   pd.fish = [];
-  for (let i = 0; i < 7; i++) {
+  if (SEASON !== 'winter') for (let i = 0; i < 7; i++) {
     const f = new THREE.Mesh(new THREE.SphereGeometry(0.28, 7, 5), new THREE.MeshBasicMaterial({ color: 0x1d3f52, transparent: true, opacity: 0.75 }));
     f.scale.set(1.7, 0.7, 0.9);
     f.userData = { a: Math.random() * 7, rr: pd.r * (0.25 + Math.random() * 0.5), sp: 0.25 + Math.random() * 0.3, up: 0 };
@@ -6859,7 +6861,7 @@ function tick() {
   const bFly = dayLight > 0.5;
   for (const b of butterflies) {
     const u = b.userData;
-    b.visible = bFly || u.moth;
+    b.visible = SEASON !== 'winter' && (bFly || u.moth);   // no insects on the wing in winter
     if (!b.visible) continue;
     const bx = player.position.x + u.bx + Math.sin(t * 0.6 + u.s) * 2.2;
     const bz = player.position.z + u.bz + Math.cos(t * 0.45 + u.s * 1.7) * 2.2;
@@ -7006,7 +7008,7 @@ function tick() {
   // and glow on for a second, off for a second, then rest eight: a ten-second cycle of
   // which two seconds are lit. they wander a little around the spot they live in, and
   // nothing ever falls or flies in from anywhere
-  const fDark = clamp((0.35 - dayLight) / 0.25, 0, 1);
+  const fDark = clamp((0.35 - dayLight) / 0.25, 0, 1) * (SEASON === 'winter' ? 0 : 1);
   flies.mat.opacity = fDark * 0.85;
   if (flies.mat.opacity > 0) {
     if (!save.fireflies) { save.fireflies = true; persist(); }
@@ -7146,6 +7148,7 @@ if (DBG) window.__w = {
   move: (x, y) => { input.x = x; input.y = y; return [input.x, input.y]; },
   gait: () => ({ walk: +walk.toFixed(2), vel: +vel.toFixed(2), lean: +leanZ.toFixed(3), pitch: +pitchX.toFixed(3), legs: player.userData.legs.map((l) => +l.scale.y.toFixed(2)), y: +player.position.y.toFixed(2) }),
   nodes: () => [...chunks.values()].flatMap((c) => c.nodes),
+  air: () => ({ season: SEASON, flies: +flies.mat.opacity.toFixed(2), butter: butterflies.filter((b) => b.visible).length, light: +dayLight.toFixed(2) }),
   wet: () => { let n = 0; const all = [...chunks.values()].flatMap((c) => c.nodes); for (const pd of ponds.values()) for (const nd of all) if (Math.hypot(nd.x - pd.x, nd.z - pd.z) < pd.r) n++; return n; },
   pose: () => ({ x: player.position.x, y: player.position.y, z: player.position.z, ry: +player.rotation.y.toFixed(3) }),
   fp: () => ({ season: SEASON, live: printPools.map((P) => Array.from(P.life.array).filter((v) => v > 0).length) }),
