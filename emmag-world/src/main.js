@@ -2371,7 +2371,10 @@ function pushOut(x, z) {
   {
     const from = arguments[2] || player.position;
     for (const pd of ponds.values()) {
-      if (!onBridge(pd, from.x, from.z)) continue;
+      // rails are for feet on the planks: skating under the arch, the deck is overhead,
+      // and clamping to its edges was an invisible wall across the ice
+      const deckY = onBridge(pd, from.x, from.z);
+      if (!deckY || from.y < deckY - 0.5) continue;
       const dx = px - pd.x, dz = pz - pd.z;
       // only over open water: on the ramps at either end she can step off freely
       if (Math.hypot(dx, dz) >= pd.r) continue;
