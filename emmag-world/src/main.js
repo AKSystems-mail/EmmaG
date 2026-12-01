@@ -4898,11 +4898,15 @@ function buildCave(key, forceKind) {  if (caveRoom && caveKey === key && !forceK
     const kit = cacheKit(ck);
     // no glow sprite: the waterfall room is the only room that ever lights up, and a
     // 2 m additive halo in a dark side room read as the vault's gold shine in the wrong
-    // room. The bundle carries its own light instead, so it shows once she is close.
-    const bundle = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.4, 0.44),
-      new THREE.MeshStandardMaterial({ color: kit.col, emissive: 0x7a4416, emissiveIntensity: 0.85, roughness: 0.9, flatShading: true }));
-    bundle.position.y = 1.14; bundle.rotation.y = 0.4;
-    cg.add(bundle);
+    // room. The chest carries its own light instead, so it shows once she is close.
+    // A cave first built before the model lands keeps its cairn and no chest -- the
+    // load is a local 98 kB file started at page load, so that window is not reachable
+    // in play (only via the debug caveGo hook).
+    if (cacheChest) {
+      const ch = cacheChest.clone();          // shared geometry and material
+      ch.position.y = 0.91;   // recessed a touch into the rounded top stone ch.rotation.y = 0.4;
+      cg.add(ch);
+    }
     const cgot = save.caches.includes(ck);
     cg.position.set(sp[0], 0, sp[1]);
     cg.visible = !cgot;
@@ -5311,6 +5315,14 @@ for (const f of ['vines', 'twine']) new GLTFLoader().load(`/models/${f}.glb`, (g
   const bb = new THREE.Box3().setFromObject(g.scene);
   caveProps.push({ src: g.scene, top: bb.max.y, tag: f });
 }, undefined, () => {});
+
+// the cache chest: the player's own model, merged to a single mesh so a cache is one
+// draw call, lit from its own colours so it reads in cave dark
+let cacheChest = null;
+loadPack('/models/cache_chest.glb', (gl) => {
+  cacheChest = new THREE.Mesh(bake(fitAll(partsOf(gl), 0.6)), new THREE.MeshStandardMaterial({
+    vertexColors: true, flatShading: true, roughness: 0.9, emissive: 0x7a4416, emissiveIntensity: 0.4 }));
+});
 
 // cave frogs: Quaternius, rigged, Attack/Death/Idle/Jump. Only in caves with a spring.
 const frogProto = { ready: false };
