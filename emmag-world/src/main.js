@@ -3162,8 +3162,7 @@ function updateObjective() {
   if (!el) return;
   if (inCave) {
     if (sw) sw.hidden = true;
-    const open = caveRoom ? caveRoom.doors.filter((d) => d.open).length : 0;
-    el.innerHTML = `Crystals <b>${caveFound}/3</b> · doors <b>${open}/${caveRoom ? caveRoom.doors.length : 3}</b>`;
+    el.innerHTML = `Crystals <b>${caveFound}/3</b>`;
     return;
   }
   objList = objectives();
