@@ -873,9 +873,9 @@ if (SEASON === 'winter') {
 }
 
 // winter footprints: one instanced quad per stride-ish metre, gone after a minute.
-// ponytail: the slots are a ring, so once a sprint puts ~350 m of trail behind
-// her the oldest prints get recycled before their minute is up; raise FP_N then
-const FP_N = 420, FP_LIFE = 60;
+// ponytail: the slots are a ring; 480 of them cover ~410 m of trail, so a
+// sprint held longer than that starts recycling prints before their minute is up
+const FP_N = 480, FP_LIFE = 60;
 let fpMesh = null, fpI = 0, fpSide = 1, fpLife = null, fpAcc = 0;
 if (SEASON === 'winter') {
   const fgeo = new THREE.PlaneGeometry(0.26, 0.40);
@@ -914,6 +914,7 @@ function footPrint(x, z) {
   fpDummy.updateMatrix();
   fpMesh.setMatrixAt(i, fpDummy.matrix);
   fpLife.array[i] = 1;
+  fpLife.needsUpdate = true;      // else the first print of a fresh trail draws at 0
   fpMesh.instanceMatrix.needsUpdate = true;
 }
 function fadePrints(dt) {
@@ -6321,7 +6322,11 @@ function tick() {
     turnRate += (turn / Math.max(dt, 1e-4) - turnRate) * Math.min(1, dt * 9);
     // a print roughly every stride: one per animation half-step is 2.35 m apart,
     // which reads as giant hops rather than a trail
-    if (SEASON === 'winter' && !inCave && (fpAcc += moved) > 0.85) { fpAcc = 0; footPrint(cx, cz); }
+    // bridges are skipped: groundAt is the terrain under the deck, so a print
+    // there would sit below the boards she is walking on
+    if (SEASON === 'winter' && !inCave && bridgeY <= 0.3 && (fpAcc += moved) > 0.85) {
+      fpAcc -= 0.85; footPrint(cx, cz);
+    }
     // the stride advances with distance covered, not with the clock: no skating
     walk += (moved / STRIDE) * Math.PI * 2;
     const st = Math.floor(walk / Math.PI);
