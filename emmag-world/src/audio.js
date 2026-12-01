@@ -126,18 +126,21 @@ export class Sound {
   // one note of the world's own scale - used by the mushroom patch
   note(i) { this.blip(hz(PENT[i % PENT.length] + 12), 0.9, 'triangle', 0.16); }
 
-  // surface: hollow on planks, gritty on gravel/sand, soft on grass
+  // surface: hollow on planks, gritty on gravel/sand, soft on grass, a long hiss on ice
   step(surface = 'grass') {
     if (!this.ctx || this.muted) return;
-    const c = this.ctx, len = Math.floor(c.sampleRate * (surface === 'wood' ? 0.12 : 0.08));
+    const S = { wood: [0.12, 'lowpass', 240, 0.09], gravel: [0.08, 'bandpass', 1500, 0.07],
+                ice: [0.24, 'bandpass', 3400, 0.05], grass: [0.08, 'lowpass', 380, 0.07] }[surface]
+           || [0.08, 'lowpass', 380, 0.07];
+    const c = this.ctx, len = Math.floor(c.sampleRate * S[0]);
     const buf = c.createBuffer(1, len, c.sampleRate), d = buf.getChannelData(0);
     for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / len) ** 2;
     const src = c.createBufferSource(); src.buffer = buf;
     const lp = c.createBiquadFilter();
-    lp.type = surface === 'gravel' ? 'bandpass' : 'lowpass';
-    lp.frequency.value = surface === 'wood' ? 240 : surface === 'gravel' ? 1500 : 380;
+    lp.type = S[1];
+    lp.frequency.value = S[2];
     lp.Q.value = 0.9;
-    const g = c.createGain(); g.gain.value = surface === 'wood' ? 0.09 : 0.07;
+    const g = c.createGain(); g.gain.value = S[3];
     src.connect(lp).connect(g).connect(this.master); src.start();
   }
 
