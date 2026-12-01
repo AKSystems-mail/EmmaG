@@ -2179,8 +2179,9 @@ const frozen = (x, z) => {
   // no inBoat test here: frozen() runs during world build, before that flag exists,
   // and winter never launches the boat anyway
   if (SEASON !== 'winter' || inCave) return false;
+  // a plank lying over the ice does not un-freeze it: she skates under the arch
   const pd = pondAt(x, z);
-  return !!pd && !onBridge(pd, x, z) && !onStones(x, z) && !onDock(x, z);
+  return !!pd && !onStones(x, z) && !onDock(x, z);
 };
 // does the straight line between two points cut across this pond?
 const chordHitsPond = (pd, ax, az, bx, bz) => {
@@ -2188,7 +2189,7 @@ const chordHitsPond = (pd, ax, az, bx, bz) => {
   const t = Math.max(0, Math.min(1, ((pd.x - ax) * dx + (pd.z - az) * dz) / l2));
   return Math.hypot(ax + dx * t - pd.x, az + dz * t - pd.z) < pd.r + 0.6;
 };
-function groundAt(x, z) {
+function groundAt(x, z, yRef = 1e3) {
   if (inCave) return caveGround(x, z);
   // highest surface wins, and nothing breaks early: a stone under a bridge used to
   // win the loop before the deck was looked at, and she dropped onto it mid-plank
@@ -2197,7 +2198,13 @@ function groundAt(x, z) {
   // ceiling, so max() alone would haul her up through the planks
   const st = onStones(x, z);
   if (frozen(x, z)) y = Math.max(y, ICE_Y);
-  if (!st) for (const pd of ponds.values()) y = Math.max(y, onBridge(pd, x, z));
+  if (!st) for (const pd of ponds.values()) {
+    const d = onBridge(pd, x, z);
+    // a deck two metres over her head is a ceiling: skating under the bridge must
+    // not haul her up onto the planks
+    if (d && d > yRef + 0.7) continue;
+    y = Math.max(y, d);
+  }
   if (onDock(x, z)) y = Math.max(y, DOCK_Y);
   if (st) y = Math.max(y, 0.3);
   return Math.max(y, hillAt(x, z));
@@ -2912,9 +2919,7 @@ const STAT = {
   caves: () => save.caves.length,
   caches: () => save.caches.length,
   treasure: () => save.treasure.length,
-  // catches plus ice crossings: without that, Pip's fish errands deadlock the whole
-  // chain for the whole winter, and 28 errands -- play as Fluffy -- with them
-  fish: () => save.catches.length + save.skates,
+  fish: () => save.catches.length,
   stirs: () => save.giantN || 0,
   woken: () => save.restored.length,
   math: () => save.mathLvl || 0,
@@ -2991,6 +2996,11 @@ const askReady = (name) => { const s = askAt(name); return !!s && (s.res ? save.
 function tryQuest(name) {
   const chain = ASKS[name], i = save.quests[name] | 0, step = askAt(name);
   if (!step) return false;                       // nothing left: she just gets their line
+  // a fish errand cannot be earned on ice: it waits for spring rather than asking for
+  // something the pond will not give
+  if (SEASON === 'winter' && step.stat === 'fish') {
+    toast(`${name} is waiting for the ice to melt — that errand comes back in spring.`); return true;
+  }
   let how;
   if (step.res) {
     if (save.res[step.res] < step.n) {
@@ -3393,6 +3403,8 @@ function interact() {
   } else if (near.kind === 'skip') {
     if (mini) finishSkips(); else startSkips();
   } else if (near.kind === 'boat') {
+    // frozen in: say so before the boat quiz, not after she has answered it
+    if (SEASON === 'winter') { enterBoat(near.pd); return; }
     // near is refreshed every half second and re-read when the answer lands, so
     // the tap target has to be captured now or the boat is gone by then
     const pd = near.pd;
@@ -3510,15 +3522,15 @@ function updateNear() {
     if (near2) {
       let onDeck = false;
       for (const pd of ponds.values()) if (onDock(px, pz) || onBridge(pd, px, pz)) onDeck = true;
+      // the rowboat stays moored under the ice all winter: she can walk up to it and be
+      // told why it will not float, which beats the boat simply not being there
+      for (const pd of ponds.values()) {
+        if (pd.boat && Math.hypot(pd.boat.x - px, pd.boat.z - pz) < 2.6) best = { kind: 'boat', pd };
+      }
       // winter: the pond is a rink -- no rod, no oars, and a flat stone just sticks
-      if (SEASON !== 'winter') {
+      if (!best && SEASON !== 'winter') {
         if (onDeck) best = { kind: 'fish', pd: near2.pd };
-        else {
-          for (const pd of ponds.values()) {
-            if (pd.boat && Math.hypot(pd.boat.x - px, pd.boat.z - pz) < 2.6) best = { kind: 'boat', pd };
-          }
-          if (!best && near2.d < 9) best = { kind: 'skip', pd: near2.pd };
-        }
+        else if (near2.d < 9) best = { kind: 'skip', pd: near2.pd };
       }
     }
   }
@@ -3891,7 +3903,7 @@ function pondExtras(pd) {
       b.userData.oars.push(pivot);
     }
     b.scale.setScalar(1.25);
-    b.visible = SEASON !== 'winter';   // the boat sits under the ice all winter
+    b.visible = true;   // moored all winter: she can walk up to it, not row it
     b.position.set(-2.8, 0.06, pd.r * 0.95);
     b.rotation.y = 0.4;
     g.add(b);
@@ -6280,7 +6292,7 @@ function endSkips(n) {
 }
 
 function enterBoat(pd) {
-  if (SEASON === 'winter') return;   // the boat is frozen in
+  if (SEASON === 'winter') { toast('The boat is frozen in — wait for the ice to melt in the spring 🧊'); return; }
   boatPond = pd;
   inBoat = true;
   const bx = pd.x - player.position.x, bz = pd.z - player.position.z, bd = Math.hypot(bx, bz) || 1;
@@ -6361,12 +6373,15 @@ function tick() {
 
   // winter: standing on pond ice. The wall that keeps her out of every other pond
   // is gone (see pushOut) and the ground under her is the sheet, not the lake bed
-  const onIce = frozen(player.position.x, player.position.z);
+  const onIce = frozen(player.position.x, player.position.z) && player.position.y < ICE_Y + 0.5;
   if (SEASON === 'winter') {
     const pd = onIce ? pondAt(player.position.x, player.position.z) : null;
     if (pd && !iceWait && !catRound) {
       // first step onto the ice: Fluffy takes the bank and sits it out
-      const a = Math.atan2(player.position.x - pd.x, player.position.z - pd.z), r = pd.r + 1.8;
+      // a bridged pond's ramps stick out about 6 m past the water, so she waits and
+      // walks wider there instead of climbing the planks
+      const pad = pd.kind === 'bridge' ? 6.8 : 1.8;
+      const a = Math.atan2(player.position.x - pd.x, player.position.z - pd.z), r = pd.r + pad;
       icePond = pd; iceWait = { x: pd.x + Math.sin(a) * r, z: pd.z + Math.cos(a) * r };
     } else if (!pd && iceWait) {
       // off the ice. Only a real crossing counts -- the straight line from where she
@@ -6379,7 +6394,8 @@ function tick() {
         const a0 = Math.atan2(fluffy.position.x - icePond.x, fluffy.position.z - icePond.z);
         const aP = Math.atan2(player.position.x - icePond.x, player.position.z - icePond.z);
         const shortest = ((aP - a0 + Math.PI * 3) % (Math.PI * 2)) - Math.PI;
-        catRound = { x: icePond.x, z: icePond.z, r: icePond.r, dir: Math.sign(shortest) || 1 };
+        catRound = { x: icePond.x, z: icePond.z, r: icePond.r,
+          pad: icePond.kind === 'bridge' ? 6.8 : 1.8, dir: Math.sign(shortest) || 1 };
         save.skates++; persist(); hud();
       }
       icePond = null;
@@ -6479,7 +6495,7 @@ function tick() {
   }
 
   // ground height is a property of where you stand, not of whether you move
-  bridgeY = groundAt(player.position.x, player.position.z);
+  bridgeY = groundAt(player.position.x, player.position.z, player.position.y);
   if (!moving) player.position.y += (bridgeY - player.position.y) * Math.min(1, dt * 8);
   if (riding) rideTick(dt);   // last word on her position this frame
   // a parked balloon is floating, not planted: 6 cm of slow bob, phase offset per camp
@@ -6559,7 +6575,7 @@ function tick() {
   const cy = Math.cos(player.rotation.y), sy = Math.sin(player.rotation.y);
   if (!inBoat) legs.forEach((pivot, i) => {
     const ox = i ? 0.14 : -0.14;
-    const gy = Math.max(groundAt(player.position.x + ox * cy, player.position.z - ox * sy), bridgeY);
+    const gy = Math.max(groundAt(player.position.x + ox * cy, player.position.z - ox * sy, player.position.y), bridgeY);
     pivot.scale.y = THREE.MathUtils.clamp(((player.position.y + 0.5) - gy) / 0.5, 0.68, 1.2);
   });
 
@@ -6599,7 +6615,7 @@ function tick() {
     const a0 = Math.atan2(fluffy.position.x - catRound.x, fluffy.position.z - catRound.z);
     let da = Math.atan2(player.position.x - catRound.x, player.position.z - catRound.z) - a0;
     da = ((da + Math.PI * 3) % (Math.PI * 2)) - Math.PI;
-    const a = a0 + catRound.dir * Math.min(Math.abs(da), 0.5), r = catRound.r + 1.8;
+    const a = a0 + catRound.dir * Math.min(Math.abs(da), 0.5), r = catRound.r + catRound.pad;
     wantF.set(catRound.x + Math.sin(a) * r, 0, catRound.z + Math.cos(a) * r);
   } else if (catRound) catRound = null;
   const trail = inBoat || (onRock && catTrack.length > 3);
@@ -6615,7 +6631,9 @@ function tick() {
   else {
     // on the way round the pond she trots instead of cutting the diameter in one frame:
     // an uncapped exponential step is a teleport at low frame rates
-    const rate = catRound ? Math.min(14, Math.max(0.6, fGap * 3.2)) : Math.max(0.6, fGap * (inBoat ? 9 : 3.2));
+    // round the pond at her normal trot, not at a catch-up sprint: the point is that
+    // she arrives while Emma waits, not that she teleports the shore behind her
+    const rate = catRound ? Math.min(6.4, Math.max(0.6, fGap * 3.2)) : Math.max(0.6, fGap * (inBoat ? 9 : 3.2));
     const step = Math.min(fGap, rate * dt);
     fluffy.userData.step = step / Math.max(dt, 1e-4);
     fluffy.position.x += (wfx - fluffy.position.x) / fGap * step;
@@ -6624,7 +6642,7 @@ function tick() {
   // the cat cuts corners: a straight run at the next rim goal can carry her out over
   // the water, so hold her at the rim whenever her body ends up over a pond
   const over = asCat ? null : pondAt(fluffy.position.x, fluffy.position.z);
-  if (over && frozen(fluffy.position.x, fluffy.position.z)) {
+  if (over && frozen(fluffy.position.x, fluffy.position.z) && fluffy.position.y < 0.6) {
     const a = Math.atan2(fluffy.position.x - over.x, fluffy.position.z - over.z), rr = over.r + 1.2;
     fluffy.position.x = over.x + Math.sin(a) * rr;
     fluffy.position.z = over.z + Math.cos(a) * rr;
@@ -6646,12 +6664,15 @@ function tick() {
   }
   idleT = fMoved > 0.004 || petT > 0 ? 0 : idleT + dt;
   if (petT > 0) petT = Math.max(0, petT - dt);
-  catSit += ((idleT > 6 || petT > 0 ? 1 : 0) - catSit) * Math.min(1, dt * 3.5);
+  // waiting on the bank for Emma to cross: sit the whole time, not after six seconds
+  // waiting on the bank for Emma to cross: sit as soon as she is parked there, but not
+  // while she is still trotting over to it
+  catSit += ((idleT > 6 || petT > 0 || (iceWait && !catRound && fGap < 0.4) ? 1 : 0) - catSit) * Math.min(1, dt * 3.5);
   catLie += ((idleT > 20 ? 1 : 0) - catLie) * Math.min(1, dt * 3);
   if (window.__cs !== undefined) { catSit = window.__cs; catLie = window.__cl || 0; }   // debug pose
   const fGy = inBoat ? 1.0
-    : onRock ? Math.max(groundAt(fluffy.position.x, fluffy.position.z), 0.3)   // stone top, gaps included
-    : groundAt(fluffy.position.x, fluffy.position.z);
+    : onRock ? Math.max(groundAt(fluffy.position.x, fluffy.position.z, fluffy.position.y), 0.3)   // stone top, gaps included
+    : groundAt(fluffy.position.x, fluffy.position.z, fluffy.position.y);
   // ponytail: the hop lifted the old procedural legs off the ground; the GLB rig has real
   // clips, so hopping it just bounces the whole cat while it stands.
   const fHop = inBoat || fluffy.userData.tux ? 0
@@ -6785,9 +6806,9 @@ function tick() {
   camera.lookAt(lookAt);
 
   // soft contact shadows keep both of them on the ground
-  const gyP = Math.max(groundAt(player.position.x, player.position.z), bridgeY, player.position.y - 0.4);
+  const gyP = Math.max(groundAt(player.position.x, player.position.z, player.position.y), bridgeY, player.position.y - 0.4);
   pShadow.position.set(player.position.x, gyP + 0.02, player.position.z);
-  fShadow.position.set(fluffy.position.x, groundAt(fluffy.position.x, fluffy.position.z) + 0.02, fluffy.position.z);
+  fShadow.position.set(fluffy.position.x, groundAt(fluffy.position.x, fluffy.position.z, fluffy.position.y) + 0.02, fluffy.position.z);
 
   ground.position.set(player.position.x, 0, player.position.z);
   for (const c of clouds) {
@@ -7102,7 +7123,7 @@ if ('serviceWorker' in navigator) {
 // ponytail: test hook, only read by the headless harness (?debug)
 if (DBG) window.__w = {
   pushOut, save, scene, camera,
-  fluffy: () => ({ x: +fluffy.position.x.toFixed(2), z: +fluffy.position.z.toFixed(2),
+  fluffy: () => ({ sit: +catSit.toFixed(2), x: +fluffy.position.x.toFixed(2), z: +fluffy.position.z.toFixed(2),
     gap: +(fluffy.userData.gap || 0).toFixed(2), bank: !!iceWait, round: !!catRound }),
   rim: (on) => { let c = 0; scene.traverse((o) => { const mm = o.material; if (mm && mm.isMeshToonMaterial) { mm.userData.rim = on; mm.needsUpdate = true; c++; } }); return c; },
   dump: () => { const out = []; player.traverse((o) => out.push({ n: o.name || o.type, m: o.material ? (o.material.type + (o.material.isMeshToonMaterial ? '/toon' : '')) : '-', v: o.visible, s: +o.scale.x.toFixed(2), k: o.userData.outline ? 'hull' : '' })); return out; },
@@ -7140,7 +7161,7 @@ if (DBG) window.__w = {
   beacon: () => (caveRoom ? [...caveRoom.beacons.entries()].map(([id, b]) => ({ id, perma: b.perma, v: b.g.visible, t: +b.t.toFixed(1), i: +b.l.intensity.toFixed(2), x: +b.g.position.x.toFixed(1), z: +b.g.position.z.toFixed(1) })) : []),
   cdoor: (id) => { const d = caveRoom && caveRoom.doors.find((x) => x.id === id); if (d) caveDoorOpen(d); },
   caveGround: (x, z) => caveGround(x, z),
-  pondsDbg: () => [...ponds.values()].map((p) => [Math.round(p.x), Math.round(p.z), Math.round(p.r)]),
+  pondsDbg: () => [...ponds.values()].map((p) => [Math.round(p.x), Math.round(p.z), Math.round(p.r), p.kind]),
   packs: () => ({
     trees: ['tree0', 'tree1', 'tree2'].map((k) => (pools[k] ? pools[k].count : -1)),
     rocks: ['rockFlat', 'rockB', 'rockC'].map((k) => (pools[k] ? pools[k].count : -1)),
@@ -7364,8 +7385,9 @@ if (DBG) window.__w = {
     }
     return { ponds: pondsN, caves, badStreams, closestCaveToShore: +closest.toFixed(1), first };
   },
-  g: (x, z) => +groundAt(x, z).toFixed(3),
-  by: () => ({ by: +bridgeY.toFixed(3), g: +groundAt(player.position.x, player.position.z).toFixed(3), boat: inBoat, riding, y: +player.position.y.toFixed(3) }),
+  g: (x, z) => +groundAt(x, z, player.position.y).toFixed(3),
+  gy: (x, z, y) => +groundAt(x, z, y).toFixed(3),
+  by: () => ({ by: +bridgeY.toFixed(3), g: +groundAt(player.position.x, player.position.z, player.position.y).toFixed(3), boat: inBoat, riding, y: +player.position.y.toFixed(3) }),
   ponds: () => [...ponds.values()].map((p) => ({ x: +p.x.toFixed(1), z: +p.z.toFixed(1), r: +p.r.toFixed(1), axis: p.axis, kind: p.kind, wet: !!p.wet, arch: p.arch, stones: (p.stones || []).map((s) => [+s.x.toFixed(1), +s.z.toFixed(1)]) })),
   where: () => ({ inCave, inBoat, x: +player.position.x.toFixed(1), y: +player.position.y.toFixed(2), z: +player.position.z.toFixed(1) }),
   teleportMenu: () => { openTeleport(); return $('#tplist').textContent; },
