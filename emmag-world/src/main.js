@@ -2323,6 +2323,11 @@ function pushOut(x, z) {
     return [x, z];
   }
   let px = x, pz = z;
+  // in winter the ice is a road: rocks, blooms and tents under it are under her,
+  // not in her way.  ponytail: the whole ground-prop layer is skipped while skating,
+  // so a tall rock poking through the ice is not solid either -- add a per-prop
+  // height test here if one ever shows up mid-pond
+  const onIce = frozen(px, pz);
   // the hill the cave digs into is solid: walk into it and you slide off
   for (const c of caves.values()) {
     const dx = (px - c.x) / 5.2, dz = (pz - (c.z - 1.8)) / 4.5, q = Math.hypot(dx, dz);
@@ -2342,6 +2347,7 @@ function pushOut(x, z) {
       const rr = r * n.s + PR;
       if (isGone(n)) continue;   // chopped or mined: invisible, so not solid either
       if (!near(n.x, n.z)) continue;
+      if (onIce) continue;
       const dx = px - n.x, dz = pz - n.z, d2 = dx * dx + dz * dz;
       if (d2 < rr * rr && d2 > 1e-6) {
         const d = Math.sqrt(d2);
@@ -2351,6 +2357,7 @@ function pushOut(x, z) {
     }
   }
   for (const p of PROP_SOLID) {
+    if (onIce) continue;
     const dx = px - p.x, dz = pz - p.z, rr = p.r + PR, d2 = dx * dx + dz * dz;
     if (d2 < rr * rr && d2 > 1e-6) { const d = Math.sqrt(d2); px = p.x + (dx / d) * rr; pz = p.z + (dz / d) * rr; }
   }
@@ -2408,7 +2415,10 @@ function pushOut(x, z) {
   }
   // the boulders at the head of every stream are stone, not scenery: she used to
   // walk straight through the heap and stand inside the water
-  for (const pd of ponds.values()) for (const r of pd.fallRocks || []) disc(r.x, r.z, r.r + PR);
+  for (const pd of ponds.values()) for (const r of pd.fallRocks || []) {
+    if (onIce) continue;
+    disc(r.x, r.z, r.r + PR);
+  }
   for (const pd of ponds.values()) {
     const dx = px - pd.x, dz = pz - pd.z, d2 = dx * dx + dz * dz, rr = pd.r + 0.2;
     if (d2 < rr * rr && d2 > 1e-6 && !onBridge(pd, px, pz) && !onStones(px, pz) && !onDock(px, pz)
@@ -6636,7 +6646,9 @@ function tick() {
     // an uncapped exponential step is a teleport at low frame rates
     // round the pond at her normal trot, not at a catch-up sprint: the point is that
     // she arrives while Emma waits, not that she teleports the shore behind her
-    const rate = catRound ? Math.min(6.4, Math.max(0.6, fGap * 3.2)) : Math.max(0.6, fGap * (inBoat ? 9 : 3.2));
+    // one pace, always: her own trot.  An uncapped fGap*3.2 closed a 100 m gap in a
+    // single frame, which reads as her sprinting in from off screen
+    const rate = Math.min(6.4, Math.max(0.6, fGap * 3.2));
     const step = Math.min(fGap, rate * dt);
     fluffy.userData.step = step / Math.max(dt, 1e-4);
     fluffy.position.x += (wfx - fluffy.position.x) / fGap * step;
