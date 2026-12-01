@@ -872,6 +872,61 @@ if (SEASON === 'winter') {
   });
 }
 
+// winter footprints: one instanced quad per stride-ish metre, gone after a minute.
+// ponytail: the slots are a ring, so once a sprint puts ~350 m of trail behind
+// her the oldest prints get recycled before their minute is up; raise FP_N then
+const FP_N = 420, FP_LIFE = 60;
+let fpMesh = null, fpI = 0, fpSide = 1, fpLife = null, fpAcc = 0;
+if (SEASON === 'winter') {
+  const fgeo = new THREE.PlaneGeometry(0.26, 0.40);
+  fgeo.rotateX(-Math.PI / 2);
+  const fmat = new THREE.ShaderMaterial({
+    transparent: true, depthWrite: false,
+    uniforms: { uCol: { value: new THREE.Color(0x8695ab) } },
+    vertexShader: `attribute float aLife; varying float vL; varying vec2 vUv;
+      void main() { vL = aLife; vUv = uv;
+        gl_Position = projectionMatrix * modelViewMatrix * instanceMatrix * vec4(position, 1.0); }`,
+    fragmentShader: `uniform vec3 uCol; varying float vL; varying vec2 vUv;
+      void main() { float d = length((vUv - 0.5) * vec2(1.0, 0.72));
+        gl_FragColor = vec4(uCol, smoothstep(0.5, 0.14, d) * 0.5 * vL); }`,
+  });
+  fpMesh = new THREE.InstancedMesh(fgeo, fmat, FP_N);
+  fpMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  fpMesh.frustumCulled = false;               // the trail follows her, it is never "off screen"
+  fpLife = new THREE.InstancedBufferAttribute(new Float32Array(FP_N), 1);
+  fpMesh.geometry.setAttribute('aLife', fpLife);
+  const park = new THREE.Object3D();
+  park.scale.setScalar(0.0001); park.updateMatrix();
+  for (let i = 0; i < FP_N; i++) fpMesh.setMatrixAt(i, park.matrix);
+  scene.add(fpMesh);
+}
+const fpDummy = new THREE.Object3D();
+function footPrint(x, z) {
+  if (!fpMesh) return;
+  const i = (fpI = (fpI + 1) % FP_N);
+  const yaw = player.rotation.y, fx = Math.sin(yaw), fz = Math.cos(yaw);
+  fpSide *= -1;                                // left foot, right foot
+  // a touch of jitter, or a walk turns into a stamped dotted line
+  const j = 1 + (Math.random() - 0.5) * 0.24;
+  fpDummy.position.set(x + fz * 0.16 * fpSide, groundAt(x, z) + 0.03, z - fx * 0.16 * fpSide);
+  fpDummy.rotation.set(0, yaw + (Math.random() - 0.5) * 0.3, 0);
+  fpDummy.scale.setScalar(j);
+  fpDummy.updateMatrix();
+  fpMesh.setMatrixAt(i, fpDummy.matrix);
+  fpLife.array[i] = 1;
+  fpMesh.instanceMatrix.needsUpdate = true;
+}
+function fadePrints(dt) {
+  if (!fpLife) return;
+  let any = false;
+  for (let i = 0; i < FP_N; i++) {
+    if (fpLife.array[i] <= 0) continue;
+    fpLife.array[i] = Math.max(0, fpLife.array[i] - dt / FP_LIFE);
+    any = true;
+  }
+  if (any) fpLife.needsUpdate = true;
+}
+
 // ---------------------------------------------------------------- chunks
 const chunks = new Map();
 const camps = [];
@@ -4883,7 +4938,14 @@ function buildCave(key, forceKind) {  if (caveRoom && caveKey === key && !forceK
 }
 function enterCave(c) {
   if (inCave) return;
-  caveReturn = { x: player.position.x, z: player.position.z, ry: player.rotation.y, camYaw };
+  caveReturn = {
+    x: player.position.x, z: player.position.z, camYaw,
+    // she comes back out facing the meadow, not back into the hill: straight
+    // away from the cave, or failing that, back the way she walked in
+    out: c.x === undefined
+      ? player.rotation.y + Math.PI
+      : Math.atan2(player.position.x - c.x, player.position.z - c.z),
+  };
   $('#fade').classList.add('on');
   promptEl.hidden = true; actEl.hidden = true; near = null;
   sfx.blip(220, 0.5, 'sine', 0.12);
@@ -4930,9 +4992,9 @@ function leaveCave() {
     lantern.intensity = 0;
     sfx.setEcho(false);
     player.position.set(caveReturn.x, 0, caveReturn.z);
-    player.rotation.y = caveReturn.ry;
+    player.rotation.y = caveReturn.out;
     fluffy.position.set(caveReturn.x + 1.2, 0, caveReturn.z + 1);
-    camYaw = caveReturn.camYaw; camNear = 9.6;
+    camYaw = caveReturn.out + Math.PI; camNear = 9.6;   // camera stays behind her, not in her face
     persist(); hud(); updateObjective();
     $('#fade').classList.remove('on');
     toast('Back in the light ☀️');
@@ -6200,6 +6262,7 @@ const fwd = new THREE.Vector3(), right = new THREE.Vector3(), want = new THREE.V
 function tick() {
   const dt = Math.min(clock.getDelta(), 0.05);
   const t = clock.elapsedTime;
+  fadePrints(dt);
   // the map repaints 5x a second, so the body's 8/s turn still lands as a jump.
   // lag the drawn heading a little further and the marker stops swivelling; both
   // the arrow and the nose offset read mapYaw, so the geometry stays consistent
@@ -6256,6 +6319,9 @@ function tick() {
     const turn = diff * Math.min(1, dt * 8);
     player.rotation.y += turn;
     turnRate += (turn / Math.max(dt, 1e-4) - turnRate) * Math.min(1, dt * 9);
+    // a print roughly every stride: one per animation half-step is 2.35 m apart,
+    // which reads as giant hops rather than a trail
+    if (SEASON === 'winter' && !inCave && (fpAcc += moved) > 0.85) { fpAcc = 0; footPrint(cx, cz); }
     // the stride advances with distance covered, not with the clock: no skating
     walk += (moved / STRIDE) * Math.PI * 2;
     const st = Math.floor(walk / Math.PI);
@@ -6881,7 +6947,9 @@ if (DBG) window.__w = {
   gait: () => ({ walk: +walk.toFixed(2), vel: +vel.toFixed(2), lean: +leanZ.toFixed(3), pitch: +pitchX.toFixed(3), legs: player.userData.legs.map((l) => +l.scale.y.toFixed(2)), y: +player.position.y.toFixed(2) }),
   nodes: () => [...chunks.values()].flatMap((c) => c.nodes),
   wet: () => { let n = 0; const all = [...chunks.values()].flatMap((c) => c.nodes); for (const pd of ponds.values()) for (const nd of all) if (Math.hypot(nd.x - pd.x, nd.z - pd.z) < pd.r) n++; return n; },
-  pose: () => ({ x: player.position.x, y: player.position.y, z: player.position.z }),
+  pose: () => ({ x: player.position.x, y: player.position.y, z: player.position.z, ry: +player.rotation.y.toFixed(3) }),
+  fp: () => ({ season: SEASON, acc: +fpAcc.toFixed(2), live: fpLife ? Array.from(fpLife.array).filter((v) => v > 0).length : -1 }),
+  ret: () => caveReturn && { x: +caveReturn.x.toFixed(1), z: +caveReturn.z.toFixed(1), out: +caveReturn.out.toFixed(2) },
   find: (hex) => { const out = []; scene.traverse((o) => { if (o.isMesh && o.material && o.material.color && o.material.color.getHexString() === hex) { const w = new THREE.Vector3(); o.getWorldPosition(w); out.push({ x: +w.x.toFixed(1), y: +w.y.toFixed(2), z: +w.z.toFixed(1), g: o.geometry.parameters && o.geometry.parameters.depth }); } }); return out; },
   catIdle: (s2) => { idleT = s2; },
   cat: () => ({ p: fluffy.position.toArray().map((v) => +v.toFixed(2)), kids: fluffy.children.length, vis: fluffy.visible, box: (() => { const b = new THREE.Box3().setFromObject(fluffy); return [b.min.toArray().map((v) => +v.toFixed(2)), b.max.toArray().map((v) => +v.toFixed(2))]; })() }),
