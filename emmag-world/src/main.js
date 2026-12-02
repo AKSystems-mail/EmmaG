@@ -4026,11 +4026,14 @@ function ensureHill(rx, rz) {
     const f = hillFor(rx, rz);
     if (!f) return;
     const g = new THREE.Group();
-    const dome = new THREE.Mesh(new THREE.SphereGeometry(1, 18, 9, 0, Math.PI * 2, 0, Math.PI / 2), mat({ color: 0x4d7a3c }));
+    // the ground shader whitens the meadow for winter; the domes are plain meshes and
+    // stayed summer green -- snow them here or a white field grows green hills
+    const wintry = SEASON === 'winter';
+    const dome = new THREE.Mesh(new THREE.SphereGeometry(1, 18, 9, 0, Math.PI * 2, 0, Math.PI / 2), mat({ color: wintry ? 0xe9eef5 : 0x4d7a3c }));
     dome.scale.set(f.r, f.h, f.r);
     dome.receiveShadow = true;
     dome.castShadow = true;
-    const skirt = new THREE.Mesh(new THREE.CylinderGeometry(f.r * 1.02, f.r * 1.12, 0.4, 20), mat({ color: 0x5d6b3a }));
+    const skirt = new THREE.Mesh(new THREE.CylinderGeometry(f.r * 1.02, f.r * 1.12, 0.4, 20), mat({ color: wintry ? 0xcfd9e3 : 0x5d6b3a }));
     skirt.position.y = 0.1;
     g.add(dome, skirt);
     // cairn on top, and a lookout marker
