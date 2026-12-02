@@ -2433,6 +2433,24 @@ function pushOut(x, z) {
     if (onIce) continue;
     disc(r.x, r.z, r.r + PR);
   }
+  // the stepping stones stand proud of the ice: in winter they are stone again.
+  // One wall along the row, not a circle per pad -- at 2.4 m centres a row of
+  // circles leaves a seam, and this skater snakes straight through it
+  if (SEASON === 'winter') for (const pd of ponds.values()) {
+    const st = pd.stones;
+    if (!st || st.length < 2) continue;
+    const a = st[0], b = st[st.length - 1];
+    const ex = b.x - a.x, ez = b.z - a.z, len = Math.hypot(ex, ez) || 1;
+    const ux = ex / len, uz = ez / len;
+    const t = clamp((px - a.x) * ux + (pz - a.z) * uz, 0, len);
+    const sx = a.x + ux * t, sz = a.z + uz * t, HW = 0.85 + PR;   // pad edge + her body
+    const dx = px - sx, dz = pz - sz, d2 = dx * dx + dz * dz;
+    if (d2 < HW * HW) {
+      const d = Math.sqrt(d2);
+      if (d < 1e-6) { px = sx - uz * HW; pz = sz + ux * HW; }
+      else { px = sx + (dx / d) * HW; pz = sz + (dz / d) * HW; }
+    }
+  }
   for (const pd of ponds.values()) {
     const dx = px - pd.x, dz = pz - pd.z, d2 = dx * dx + dz * dz, rr = pd.r + 0.2;
     if (d2 < rr * rr && d2 > 1e-6 && !onBridge(pd, px, pz) && !onStones(px, pz) && !onDock(px, pz)
@@ -3992,6 +4010,9 @@ function pondExtras(pd) {
 }
 
 function onStones(x, z) {
+  // winter: the ice lids the crossing, so the pads are bumps standing in the ice,
+  // not a way over it -- they are solid in pushOut instead (see the ice recoil)
+  if (SEASON === 'winter') return false;
   for (const pd of ponds.values()) {
     for (const s of pd.stones || []) if (Math.hypot(x - s.x, z - s.z) < 1.35) return true;
     for (const s of pd.streamStones || []) if (Math.hypot(x - s.x, z - s.z) < 1.0) return true;
@@ -6488,18 +6509,26 @@ function tick() {
     const nk = regionKey(nx, nz);
     if (nk !== regionNow && !save.gates.includes(nk)) save.gates.push(nk);
     const [cx, cz] = pushOut(nx, nz);
-    // shoved back by most of the step? that was a wall, not a slide along it
-    const blocked = Math.hypot(cx - nx, cz - nz) > vel * dt * 0.6;
+    // shoved back by most of the step? that was a wall, not a slide along it.
+    // on the ice a wall gets met side-on as well: no ground made good is a hit too,
+    // or she slips along a row of stones and never feels it
+    const made = (cx - player.position.x) * dir.x + (cz - player.position.z) * dir.z;
+    const blocked = Math.hypot(cx - nx, cz - nz) > vel * dt * 0.6 || (onIce && made < vel * dt * 0.45);
     const moved = Math.hypot(cx - player.position.x, cz - player.position.z);
+    if (DBG) window.__dbg = { blocked, made: +made.toFixed(3), step: +(vel * dt).toFixed(3), pushed: +Math.hypot(cx - nx, cz - nz).toFixed(3), onIce, cool: +bumpCool.toFixed(2) };
     player.position.x = cx;
     player.position.z = cz;
     // walking up the igloo's own tunnel isn't hitting a wall: no bounce there
     const atDoor = PROP_SOLID.some((p) => p.ax !== undefined
+      && Math.hypot(cx - p.x, cz - p.z) < 6            // at the tunnel, not just in line with it
       && (cx - p.x) * p.ax + (cz - p.z) * p.az > 0
       && Math.abs(dir.x * p.ax + dir.z * p.az) > 0.55);
     if (SEASON === 'winter' && blocked && !atDoor && bumpCool <= 0 && !bumpX && !bumpZ) {
-      bumpX = -dir.x * 2.4; bumpZ = -dir.z * 2.4;   // m/s, gone in ~0.3 s: about a stride back
-      bumpCool = 0.35;
+      // nothing to dig in with on the ice: the same knock carries her back metres
+      // instead of a stride (9 m/s on a slow skid, vs 2.4 on a stride)
+      const kick = onIce ? 9 : 2.4;
+      bumpX = -dir.x * kick; bumpZ = -dir.z * kick;
+      bumpCool = onIce ? 1.0 : 0.35;
       vel = 0;
     }
     for (const pd of ponds.values()) if (onBridge(pd, cx, cz)) save.crossed = (save.crossed || 0) + dt;
@@ -6542,7 +6571,7 @@ function tick() {
     const [bx, bz] = pushOut(player.position.x + bumpX * dt, player.position.z + bumpZ * dt);
     player.position.x = bx;
     player.position.z = bz;
-    const k = Math.max(0, 1 - dt * 7);
+    const k = Math.max(0, 1 - dt * (frozen(player.position.x, player.position.z) ? 2.6 : 7));
     bumpX *= k; bumpZ *= k;
     if (Math.hypot(bumpX, bumpZ) < 0.04) bumpX = bumpZ = 0;
   }
@@ -7194,6 +7223,7 @@ if (DBG) window.__w = {
   air: () => ({ season: SEASON, flies: +flies.mat.opacity.toFixed(2), butter: butterflies.filter((b) => b.visible).length, light: +dayLight.toFixed(2) }),
   wet: () => { let n = 0; const all = [...chunks.values()].flatMap((c) => c.nodes); for (const pd of ponds.values()) for (const nd of all) if (Math.hypot(nd.x - pd.x, nd.z - pd.z) < pd.r) n++; return n; },
   pose: () => ({ x: player.position.x, y: player.position.y, z: player.position.z, ry: +player.rotation.y.toFixed(3) }),
+  bump: () => ({ x: +bumpX.toFixed(2), z: +bumpZ.toFixed(2), cool: +bumpCool.toFixed(2), ice: frozen(player.position.x, player.position.z) }),
   fp: () => ({ season: SEASON, live: printPools.map((P) => Array.from(P.life.array).filter((v) => v > 0).length) }),
   ret: () => caveReturn && { x: +caveReturn.x.toFixed(1), z: +caveReturn.z.toFixed(1), out: +caveReturn.out.toFixed(2) },
   find: (hex) => { const out = []; scene.traverse((o) => { if (o.isMesh && o.material && o.material.color && o.material.color.getHexString() === hex) { const w = new THREE.Vector3(); o.getWorldPosition(w); out.push({ x: +w.x.toFixed(1), y: +w.y.toFixed(2), z: +w.z.toFixed(1), g: o.geometry.parameters && o.geometry.parameters.depth }); } }); return out; },
