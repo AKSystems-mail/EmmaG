@@ -711,7 +711,8 @@ TREES.forEach((n, i) => loadPack(`/models/${n}.glb`, (gl) => {
 }));
 // the hilltop cairn: three flat slabs, snow lying on each (Blender build, 1.17 m wide)
 let cairnGeo = null, cairnMat = null;
-loadPack('/models/cairn_a.glb', (gl) => {
+// ?cairn=b previews the version with the four bare saplings on it
+loadPack(`/models/cairn_${new URLSearchParams(location.search).get('cairn') || 'a'}.glb`, (gl) => {
   const g = bake(fitAll(partsOf(gl), 0));
   g.computeBoundingBox();
   const s = g.boundingBox.getSize(new THREE.Vector3());
