@@ -709,6 +709,19 @@ TREES.forEach((n, i) => loadPack(`/models/${n}.glb`, (gl) => {
   pools[key] = pool(g, m, 160);
   if (key === 'rockC') for (const c of caves.values()) if (c.g) addCaveRocks(c.g);
 }));
+// the hilltop cairn: three flat slabs, snow lying on each (Blender build, 1.17 m wide)
+let cairnGeo = null, cairnMat = null;
+loadPack('/models/cairn_a.glb', (gl) => {
+  const g = bake(fitAll(partsOf(gl), 0));
+  g.computeBoundingBox();
+  const s = g.boundingBox.getSize(new THREE.Vector3());
+  const k = 1.5 / Math.max(s.x, s.z);   // a hilltop landmark, not a garden rock
+  g.scale(k, k, k);
+  cairnGeo = g;
+  cairnMat = packMat();
+  for (const f of hills.values()) if (f.g) hillCairn(f.g, f);
+});
+
 // bushes: Quaternius shrubs, two kinds, picked per prop by tone.
 // winter swaps both for the snowy one, fitted the same 1.1 m shrub height
 if (SEASON === 'winter') loadPack('/models/bush_snow.glb', (gl) => {
@@ -4018,6 +4031,20 @@ function hillMath(rx, rz) {
   return { x, z, r: 12 + rnd() * 10, h: 2.6 + rnd() * 2.8, key: `${rx},${rz}` };
 }
 
+
+// the model loads after the first hills appear, so both callers run this and the
+// flag keeps it to one cairn per hill
+function hillCairn(g, f) {
+  if (!cairnGeo || g.children.some((c) => c.userData.cairn)) return;
+  const m = new THREE.Mesh(cairnGeo, cairnMat);
+  m.position.y = f.h - 0.06;
+  m.rotation.y = (f.x * 0.37 + f.z * 0.11) % (Math.PI * 2);   // no two hills identical
+  m.castShadow = true;
+  m.receiveShadow = true;
+  m.userData.cairn = true;
+  g.add(m);
+}
+
 function ensureHill(rx, rz) {
   const k = `${rx},${rz}`, h = hills.get(k);
   const d = Math.hypot((rx + 0.5) * R - player.position.x, (rz + 0.5) * R - player.position.z);
@@ -4036,12 +4063,7 @@ function ensureHill(rx, rz) {
     const skirt = new THREE.Mesh(new THREE.CylinderGeometry(f.r * 1.02, f.r * 1.12, 0.4, 20), mat({ color: wintry ? 0xcfd9e3 : 0x5d6b3a }));
     skirt.position.y = 0.1;
     g.add(dome, skirt);
-    // cairn on top, and a lookout marker
-    for (let i = 0; i < 3; i++) {
-      const st = new THREE.Mesh(new THREE.DodecahedronGeometry(0.34 - i * 0.06, 0), stoneMat);
-      st.position.set(f.x, f.h + 0.2 + i * 0.3, f.z);
-      scene.add(st);
-    }
+    hillCairn(g, f)             // parented, so it recycles with the hill
     g.position.set(f.x, 0, f.z);
     scene.add(g);
     f.g = g;
