@@ -54,6 +54,7 @@ save.garden ||= []; save.gifts ||= 0; save.names ||= {}; save.postcards ||= [];
 save.caves ||= []; save.treasure ||= []; save.caches ||= []; save.lit ||= [];
   save.mathLvl ||= 0; save.mStreak ||= 0; save.mMiss ||= 0; save.quests ||= {}; save.giant ||= false; save.giantN ||= 0; save.decor ||= [];
 save.crossed ||= 0; save.bestSkip ||= 0; save.boat ||= false; save.skates ||= 0; save.catUnlock ||= 0;
+save.placed ||= []; save.carry ||= -1;   // dreams carried home (the giant's door), and the one in her hands
 save.painting ||= ''; save.giftDay ||= '';
 // ponytail: a full quota drops the write instead of the frame -- postcards are ~1 MB
 // of the 5 MB budget; prune save.postcards harder if kids hit it
@@ -2962,6 +2963,201 @@ function giantTick(dt, t) {
   giant.g.scale.y = 1 + Math.sin(t * 0.7) * 0.01;   // breathing, asleep or not
 }
 
+// ---------------------------------------------------------------- dreams
+// The giant built the door at the ring and then fell asleep, and seven of his
+// dreams rolled off while he slept. Each one is an ordinary prop from the models
+// folder with a light around it: one set to look at, no two alike. She takes one
+// at a time and walks it back to the ring, which lights a socket each time.
+const DREAM_LINES = [
+  'That one was of summer.', 'That one had a river in it.', 'That one was the colour of your coat.',
+  'That one was very loud.', 'That one had a mountain in it.', 'That one was of rain.',
+  'That one was of you, little one.',
+];
+const DREAMS = [
+  { model: 'leaf',         name: 'a leaf',      rx: 0,  rz: 1,  col: 0xb9ee8a, need: null },
+  { model: 'woodlog',      name: 'a log',       rx: 1,  rz: 0,  col: 0xd8b27a, need: ['wood', 4] },
+  { model: 'flower_hib',   name: 'a flower',    rx: 1,  rz: 1,  col: 0xff9ecb, need: ['bloom', 3] },
+  { model: 'crystal_rock', name: 'a crystal',   rx: -1, rz: 1,  col: 0xa8e6ff, need: ['spark', 2] },
+  { model: 'rock_flat',    name: 'a flat stone', rx: -1, rz: 0, col: 0xc9d4e6, need: ['stone', 4] },
+  { model: 'twine',        name: 'a knot',      rx: 0,  rz: -1, col: 0xffd76e, need: ['ask'] },
+  { model: 'cache_chest',  name: 'a little box', rx: 0,  rz: 0,  col: 0xffc46b, need: ['hide'] },
+];
+const DREAM_SOCKETS = 7;
+let dreamSites = [], ringAt = null, doorMesh = null, bubble = null, doorOpen = false;
+
+const dreamCarry = () => (save.carry >= 0 && save.carry < DREAM_SOCKETS ? save.carry : -1);
+const dreamsHome = () => new Set(save.placed).size;
+const dreamTaken = (i) => save.placed.includes(i) || dreamCarry() === i;
+
+function glowBall(col, r = 0.55) {
+  return new THREE.Mesh(new THREE.SphereGeometry(r, 12, 10),
+    new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.26, depthWrite: false }));
+}
+
+function ensureDreams() {
+  if (dreamSites.length) return;
+  ensureGiant();
+  // the ring stands in the open beside the first camp, so the walk home is short
+  const c = camps[0] || { x: save.x, z: save.z };
+  for (let i = 0; i < 24 && !ringAt; i++) {
+    const a = i * 1.7, x = c.x + Math.cos(a) * 16, z = c.z + Math.sin(a) * 16;
+    if (!inWater(x, z, 6)) ringAt = { x, z };
+  }
+  if (!ringAt) ringAt = { x: c.x + 12, z: c.z };
+
+  // seven slabs and seven lights; the door is a standing disc between them
+  const ring = new THREE.Group();
+  ring.position.set(ringAt.x, groundAt(ringAt.x, ringAt.z), ringAt.z);
+  scene.add(ring);
+  new GLTFLoader().load('/models/rock_flat.glb', (m) => {
+    for (let i = 0; i < DREAM_SOCKETS; i++) {
+      const a = (i / DREAM_SOCKETS) * Math.PI * 2;
+      const s = m.scene.clone();
+      s.position.set(Math.cos(a) * 4.2, 0, Math.sin(a) * 4.2);
+      s.scale.setScalar(1.6); s.rotation.y = a;
+      ring.add(s);
+      const lit = glowBall(0xffe9a8, 0.5);
+      lit.position.set(Math.cos(a) * 4.2, 0.8, Math.sin(a) * 4.2);
+      lit.material.opacity = save.placed.includes(i) ? 0.9 : 0.06;
+      ring.add(lit);
+    }
+  }, undefined, () => {});
+  doorMesh = new THREE.Mesh(new THREE.CircleGeometry(2.1, 28),
+    new THREE.MeshBasicMaterial({ color: 0xbfe9ff, transparent: true, opacity: 0, side: THREE.DoubleSide, depthWrite: false }));
+  doorMesh.position.y = 2.2;
+  doorMesh.rotation.y = Math.atan2(c.x - ringAt.x, c.z - ringAt.z);
+  ring.add(doorMesh);
+  bubble = glowBall(0xffe9a8, 0.4);
+  bubble.visible = false;
+  scene.add(bubble);
+
+  // the six sit in the starting region and the one beside it, not across the world,
+  // so a walk is a minute and never more. Offsets are fixed, so they never move.
+  DREAMS.forEach((d, i) => {
+    // the seventh waits beside the giant himself: it is the one that wakes him
+    const s = i === DREAM_SOCKETS - 1 ? { x: giant.x + 7, z: giant.z + 6 }
+      : spot(d.rx, d.rz);
+    const g = new THREE.Group();
+    g.position.set(s.x, groundAt(s.x, s.z), s.z);
+    const ball = glowBall(d.col);
+    ball.position.y = 0.9;
+    const beam = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.9, 16, 8, 1, true),
+      new THREE.MeshBasicMaterial({ color: d.col, transparent: true, opacity: 0.13, side: THREE.DoubleSide, depthWrite: false, blending: THREE.AdditiveBlending }));
+    beam.position.y = 8;
+    g.add(ball, beam, new THREE.PointLight(d.col, 1.1, 10));
+    new GLTFLoader().load(`/models/${d.model}.glb`, (m) => {
+      m.scene.traverse((o) => {
+        if (!o.isMesh) return;
+        o.castShadow = true;
+        // the prop keeps its own shape but takes the dream's colour as a glow, so a dark
+        // leaf in a dark field reads as lit rather than as one more rock
+        if (o.material && o.material.emissive) {
+          o.material = o.material.clone();
+          o.material.emissive = new THREE.Color(d.col);
+          o.material.emissiveIntensity = 0.45;
+        }
+      });
+      // one visual size for all seven: seven scans at their own scale look like clutter
+      const h = Math.max(0.2, new THREE.Box3().setFromObject(m.scene).max.y);
+      m.scene.scale.setScalar(2.0 / h);
+      g.add(m.scene);
+    }, undefined, () => {});
+    scene.add(g);
+    dreamSites[i] = { ...d, i, g, ball, taken: dreamTaken(i) };
+    g.visible = !dreamSites[i].taken;
+  });
+  doorOpen = dreamsHome() >= DREAM_SOCKETS && !!(giant && giant.awake);
+  if (doorOpen) doorMesh.material.opacity = 0.5;
+}
+
+function dreamGlow() {
+  const n = dreamsHome();
+  for (const s of dreamSites) s.ball.material.opacity = dreamTaken(s.i) ? 0.02 : 0.26;
+  if (!giant) return;
+  // he brightens a step per dream home: the same skin change that waking him uses
+  for (const mm of giant.stone) { mm.color.set(GIANT_GREEN); mm.emissive.set(GIANT_GREEN); mm.emissiveIntensity = Math.min(0.9, 0.10 + n * 0.11); }
+}
+
+function dreamTick(t) {
+  if (!dreamSites.length) return;
+  for (const s of dreamSites) {
+    if (s.i === DREAM_SOCKETS - 1 && !s.taken) s.g.visible = dreamsHome() >= DREAM_SOCKETS - 1;
+    if (!s.g.visible) continue;
+    s.g.rotation.y = t * 0.5;
+    s.ball.scale.setScalar(1 + Math.sin(t * 2.2 + s.i) * 0.14);
+  }
+  if (bubble.visible) {
+    bubble.position.set(player.position.x, player.position.y + 1.6 + Math.sin(t * 2.4) * 0.08, player.position.z);
+    bubble.rotation.y = t * 1.5;
+  }
+  if (doorOpen && doorMesh.material.opacity < 0.5) doorMesh.material.opacity += 0.01;
+}
+
+function liftDream(s) {
+  s.taken = true; s.g.visible = false;
+  save.carry = s.i; persist();
+  bubble.visible = true;
+  burst(s.g.position.clone().setY(1.2), s.col, 26, 3.4);
+  sfx.chime();
+  toast(`A dream of the giant. Carry it to his ring.`);
+  hud(); updateObjective();
+}
+
+function takeDream(s) {
+  if (s.need) {
+    const [what, n] = s.need;
+    if (what === 'hide') {
+      if (dreamsHome() < DREAM_SOCKETS - 1) { toast('Not yet — the other six dreams come first.'); return; }
+    }
+    // the question is the lock: one sum, then it lets go
+    if (what === 'ask') { openGate({ x: s.g.position.x, z: s.g.position.z, plain: true, quiet: true, head: 'The dream asks one question', onPass: () => liftDream(s) }); return; }
+    if (save.res[what] < n) { toast(`${LABEL[what]} ${save.res[what]}/${n} — gather a little more.`); return; }
+    save.res[what] -= n; hud();
+  }
+  liftDream(s);
+}
+
+function placeDream() {
+  const i = dreamCarry();
+  if (i < 0) return;
+  save.placed.push(i); save.carry = -1; persist();
+  bubble.visible = false;
+  burst(new THREE.Vector3(ringAt.x, 1.6, ringAt.z), 0xffe9a8, 34, 4);
+  sfx.restore();
+  dreamGlow();
+  hud(); updateObjective(); doorCheck();
+  const n = dreamsHome();
+  toast(`The ring remembers (${n}/${DREAM_SOCKETS}). The giant murmurs: “${DREAM_LINES[i]}”`);
+  if (n < DREAM_SOCKETS) return;
+  if (giant && giant.awake) return;                     // doorCheck opened it
+  toast('Seven dreams are home. Now the giant must wake.');
+}
+
+function doorCheck() {
+  if (doorOpen || dreamsHome() < DREAM_SOCKETS) return;
+  if (!giant || !giant.awake) { logJournal('The ring is full of dreams and still shut. The giant is asleep.'); return; }
+  doorOpen = true;
+  burst(new THREE.Vector3(ringAt.x, 2, ringAt.z), 0xbfe9ff, 60, 6);
+  sfx.restore();
+  logJournal('The giant’s door opened.');
+  toast('The door opens. The giant built it for you 🌿');
+}
+
+function doorTap() {
+  if (!doorOpen) { toast(giant && giant.awake ? 'The door is shut: seven dreams must come home.' : 'The door is shut: seven dreams, and the giant awake.'); return; }
+  openMenu('Beyond the door', [{ label: 'The far side is still being built — keep exploring', fn: () => {} }]);
+}
+
+// what the HUD and the map pin should point at: the one in her hands, else the next
+function dreamNext() {
+  if (!ringAt) return null;
+  if (dreamCarry() >= 0) return { label: 'Carry the dream to the ring', x: ringAt.x, z: ringAt.z, ready: true };
+  const s = dreamSites.find((q) => !q.taken);
+  if (!s) return doorOpen ? { label: 'Step through the door', x: ringAt.x, z: ringAt.z, ready: true }
+    : { label: 'Wake the giant', x: giant.x, z: giant.z, ready: false };
+  return { label: `Find the dream of ${s.name}`, x: s.g.position.x, z: s.g.position.z, ready: false };
+}
+
 function giantAsk() {
   if (giant.awake) { toast('The giant is awake. He nods slowly.'); return; }
   const p = makeProblem(Math.min(MAX_LEVEL, 1 + giant.n), {}, Math.random);
@@ -3265,6 +3461,9 @@ function objectives() {
   // list: parked behind "walk to a stone" it stopped reading as the next goal
   if (ready) out.unshift({ id: 'ask', label: `${ready.name} has a gift for you`,
     x: ready.g.position.x, z: ready.g.position.z });
+  // the giant's dreams outrank everything else on the map: one pin, one destination
+  const dn = dreamNext();
+  if (dn) out.unshift({ id: 'dream', label: dn.label, x: dn.x, z: dn.z, ready: dn.ready });
   if (!out.length) {
     const a = vnoise(px / 260, pz / 260, save.seed + 55) * Math.PI * 2;
     out.push({ id: 'rove', label: 'Explore', x: px + Math.cos(a) * 220, z: pz + Math.sin(a) * 220 });
@@ -3284,7 +3483,9 @@ function updateObjective() {
   // a gift she can collect right now outranks whatever she was walking to. The goal
   // id is sticky, and the gift sat last in the list, so the last errands of a chain
   // never showed up as the goal -- the Switch button was the only way to find them
-  if (objList[0].id === 'ask') objId = 'ask';
+  // the giant's dreams are the thing to do: they hold the goal unless she switches
+  if (objList.some((o) => o.id === 'dream')) objId = 'dream';
+  else if (objList[0].id === 'ask') objId = 'ask';
   else if (!objId || !objList.some((o) => o.id === objId)) objId = objList[0].id;
   const o = objList.find((q) => q.id === objId) || objList[0];
   const d = Math.round(Math.hypot(o.x - player.position.x, o.z - player.position.z));
@@ -3400,6 +3601,7 @@ function answer(v, btn) {
         if (giant.n >= 3) {
           giant.awake = true; save.giant = true; persist();
           giantSkin();   // one skin, all of him
+          dreamGlow(); doorCheck();   // him waking can be the last thing the door needed
           hud(); checkBadges();
           logJournal('I woke the giant. He was very tired.');
           burst(new THREE.Vector3(giant.x, 5, giant.z), 0x9fe6b8, 60, 9);
@@ -3507,6 +3709,10 @@ function interact() {
       sfx.blip(330, 0.2, 'sine', 0.14);
     }
     hud(); persist();
+  } else if (near.kind === 'dream') {
+    takeDream(near.d);
+  } else if (near.kind === 'ring') {
+    if (dreamCarry() >= 0) placeDream(); else doorTap();
   }
 }
 
@@ -3604,6 +3810,17 @@ function updateNear() {
       }
     }
   }
+  // dreams and the ring last: they outrank a stone or a bunch of flowers she happens to
+  // be standing on, because that is the thing the task is about
+  if (ringAt) {
+    const dr = Math.hypot(ringAt.x - px, ringAt.z - pz);
+    if (dr < 5) { bd = Math.min(bd, dr); best = { kind: 'ring' }; }
+  }
+  for (const s of dreamSites) {
+    if (s.taken) continue;
+    const dd = Math.hypot(s.g.position.x - px, s.g.position.z - pz);
+    if (dd < 3.6) { bd = Math.min(bd, dd); best = { kind: 'dream', d: s }; }
+  }
   near = inCave ? null : best;  // nothing to gather or fish underground
   if (!near) { promptEl.hidden = true; actEl.hidden = true; return; }
   promptEl.hidden = false;
@@ -3638,8 +3855,20 @@ function updateNear() {
     promptEl.textContent = save.names[`camp${near.c.i}`] || 'Camp';
     actEl.textContent = 'Sit';
   } else if (near.kind === 'giant') {
+    // first sight of him: the door and the dreams in his own words, once
+    if (!giant.awake && !save.giantMet) {
+      save.giantMet = true; persist();
+      toast('The giant: “I built the door, little one. Seven of my dreams rolled away while I slept. Bring them to my ring — I’m too tired to fetch them.”');
+    }
     promptEl.textContent = giant.awake ? 'The giant' : `The giant (${giant.n}/3)`;
     actEl.textContent = giant.awake ? 'Say hello' : 'Wake him';
+  } else if (near.kind === 'dream') {
+    const need = near.d.need;
+    promptEl.textContent = 'The giant’s dream';
+    actEl.textContent = need && need[0] === 'hide' && dreamsHome() < DREAM_SOCKETS - 1 ? 'Not yet' : 'Take it';
+  } else if (near.kind === 'ring') {
+    promptEl.textContent = 'The ring';
+    actEl.textContent = dreamCarry() >= 0 ? 'Place the dream' : doorOpen ? 'Step through' : 'It is shut';
   } else {
     const [type, need] = near.lm.req;
     promptEl.textContent = `${LABEL[type]} ${save.res[type]}/${need}`;
@@ -6512,7 +6741,8 @@ function tick() {
   // on ice the grip is low: she takes longer to get going, keeps it when the stick
   // is released, and the top is a little higher -- a glide, not a walk
   const grip = onIce ? (moving ? 3 : 0.45) : (moving ? 11 : 14);
-  vel += ((moving ? (onIce ? SPD * 1.3 : SPD) : 0) - vel) * Math.min(1, dt * grip);
+  const top = dreamCarry() >= 0 ? SPD * 0.8 : (onIce ? SPD * 1.3 : SPD);
+  vel += ((moving ? top : 0) - vel) * Math.min(1, dt * grip);
   // while she's stepping back off something solid the stick does nothing: the
   // bump has to read, not get eaten by her walking straight back into it
   if (bumpX || bumpZ) vel = 0;
@@ -6921,6 +7151,7 @@ function tick() {
   }
   wind.value = t;
   giantTick(dt, t);
+  dreamTick(t);
   // ponytail: linear scan of ~25 chunks of nodes each frame; fine at this size, index crystals if it shows up in a profile
   {
     let best = null, bd = 26;
@@ -7168,13 +7399,10 @@ seedFlies();
 updateObjective();
 refreshChunks(player.position.x, player.position.z, true);
 ensureRegion(Math.floor(player.position.x / R), Math.floor(player.position.z / R));
-// fork-only: the puzzle hall. Built here because it needs the land (hills, ponds,
-// camps) to already exist for findSpot to land on clear grass
-lab = new Lab({
-  scene, player, sfx, burst, hillAt, inWater, camps,
-  stopMove: () => { input.x = 0; input.y = 0; stickEl.style.display = 'none'; drag = null; },
-});
-lab.init();
+// the puzzle hall is parked, not deleted: lab.js stays for the word-tile game
+// when there is a home for it, so nothing constructs it and every lab?. guard
+// below is simply inert
+ensureDreams();   // needs the camps and the giant to exist first
 renderer.setAnimationLoop(tick);
 
 async function startGame(cat) {
@@ -7266,6 +7494,15 @@ if (DBG) window.__w = {
   near: () => (near ? near.kind : null),
   lit: () => ({ on: sparkLight.intensity > 0.02, i: +sparkLight.intensity.toFixed(2), x: Math.round(sparkLight.position.x), z: Math.round(sparkLight.position.z) }),
   spot: (i, j) => { const q = spot(i, j); return { x: Math.round(q.x), z: Math.round(q.z) }; },
+  dreams: () => ({ home: dreamsHome(), carry: dreamCarry(), placed: save.placed.slice(), open: doorOpen,
+    ring: ringAt ? [+ringAt.x.toFixed(1), +ringAt.z.toFixed(1)] : null,
+    sites: dreamSites.map((s) => ({ i: s.i, v: s.g.visible, need: s.need, x: +s.g.position.x.toFixed(1), z: +s.g.position.z.toFixed(1) })) }),
+  dreamTo: (what = 'site', i = 0) => {
+    const p = what === 'ring' ? ringAt : (dreamSites[i] || {}).g ? dreamSites[i].g.position : null;
+    if (!p) return null;
+    player.position.set(p.x, groundAt(p.x, p.z), p.z + 3);
+    return __w.where();
+  },
   obj: () => ({ id: objId, list: objList.map((o) => ({ id: o.id, label: o.label, x: Math.round(o.x), z: Math.round(o.z), d: Math.round(Math.hypot(o.x - player.position.x, o.z - player.position.z)) })) }),
   big: () => ({ open: bigOpen, pins: objList.length }),
   caveDoors: () => (caveRoom ? caveRoom.doors.map((d) => ({ id: d.id, kind: d.kind, open: d.open, plug: d.g ? d.g.visible : null, arch: d.ring ? d.ring.visible : null })) : []),
