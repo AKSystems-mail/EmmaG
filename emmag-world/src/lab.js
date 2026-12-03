@@ -21,7 +21,7 @@ const CSS = `
 .labname{flex:1;font-size:13px;font-weight:800;letter-spacing:.14em;text-transform:uppercase;color:#b79ce8}
 .labstar{font-size:16px;letter-spacing:.06em;color:#ffd9a0}
 .labx{width:40px;height:36px;border-radius:11px;border:1px solid rgba(183,156,232,.3);background:rgba(253,246,236,.06);color:#fdf6ec;font-size:17px;font-weight:800}
-.labbody{flex:1;overflow:auto;padding:10px 12px;display:flex;flex-direction:column;gap:9px;align-items:center;justify-content:center}
+.labbody{flex:1;overflow:auto;padding:10px 12px;display:flex;flex-direction:column;gap:9px;align-items:center;justify-content:safe center}
 .labfoot{padding:6px 12px 10px;min-height:34px;text-align:center;font-size:14px;font-weight:700;color:#ffd9a0;line-height:1.3}
 .labrow{display:flex;gap:9px;flex-wrap:wrap;justify-content:center;align-items:center}
 .labbtn{padding:12px 16px;border-radius:13px;border:1px solid rgba(183,156,232,.3);background:rgba(253,246,236,.07);
@@ -152,7 +152,9 @@ export class Lab {
         if (ok(x, z)) return { x, z };
       }
     }
-    return { x: px, z: pz + 18 };   // ponytail: no clear patch found, put it on the grass and let the slab cover it
+    // ponytail: no clear patch found; walk out until the water is behind us and accept the grass
+    for (let d = 18; d <= 42; d += 8) if (!inWater(px, pz + d, 3)) return { x: px, z: pz + d };
+    return { x: px, z: pz + 18 };
   }
 
   near(px, pz, bd) {
@@ -169,8 +171,8 @@ export class Lab {
     cv.width = 512; cv.height = 200;
     const tex = new THREE.CanvasTexture(cv);
     const board = new THREE.Mesh(new THREE.PlaneGeometry(4.6, 1.8), new THREE.MeshBasicMaterial({ map: tex, transparent: true }));
-    board.position.set(0, 2.9, 8.0);
-    board.rotation.y = Math.PI;
+    board.position.set(0, 2.9, -6.6);   // back of the hall, facing the way she walks in
+    board.rotation.y = 0;
     g.add(board);
     this.board = { cv, tex };
   }
@@ -185,6 +187,7 @@ export class Lab {
     if (this.cur) return;
     this.d.stopMove?.();
     this.cur = st;
+    const gen = this.gen = (this.gen | 0) + 1;
     this.nameEl.textContent = st.name;
     this.starEl.textContent = stars(this.prog[st.id] | 0);
     this.body.innerHTML = '';
@@ -193,7 +196,7 @@ export class Lab {
     const api = {
       say: (t) => { this.foot.textContent = t; },
       sfx: this.d.sfx,
-      alive: () => this.cur === st,
+      alive: () => this.cur === st && this.gen === gen,
       done: (n) => this.finish(st, n),
     };
     try { st.make(this.body, api); } catch (err) { api.say('Something broke — tap ✕ and play it again.'); console.error(err); }
@@ -209,11 +212,13 @@ export class Lab {
     this.d.sfx?.chime?.();
     this.d.burst?.(new THREE.Vector3(st.wx, 1.4, st.wz), 0xffe6a8, 16, 3);
     this.foot.textContent = best >= 3 ? 'ALL THREE STARS ★★★' : `STARS: ${stars(best)}`;
-    setTimeout(() => { if (this.cur === st) this.close(); }, 1500);
+    const gen = this.gen;
+    setTimeout(() => { if (this.cur === st && this.gen === gen) this.close(); }, 1500);
   }
 
   close() {
     this.cur = null;
+    this.gen = (this.gen | 0) + 1;   // retires every timer and loop the old session left running
     this.panel.classList.remove('on');
     this.body.innerHTML = '';
     this.d.sfx?.blip?.(420, 0.08, 'sine', 0.1);
@@ -299,8 +304,9 @@ function mkMissing(b, api) {
   q.style.cssText = 'font-size:42px;font-weight:900;margin:2px 0 4px';
   const row = el('div', 'labrow');
   b.append(q, row);
-  let round = 0, misses = 0;
+  let round = 0, misses = 0, locked = false;
   const step = () => {
+    locked = false;
     round += 1;
     if (round > 5) return api.done(misses === 0 ? 3 : misses <= 2 ? 2 : 1);
     const p = missingProblem(round);
@@ -309,7 +315,9 @@ function mkMissing(b, api) {
     p.choices.forEach((c) => {
       const t = btn(c);
       t.onclick = () => {
+        if (locked) return;
         if (c === p.ans) {
+          locked = true;
           t.classList.add('good'); api.sfx?.chime?.(); api.say('Yes!');
           setTimeout(() => { if (api.alive()) step(); }, 540);
         } else {
@@ -395,7 +403,7 @@ const RIDDLES = [
 
 function mkRiddles(b, api) {
   const set = shuffle(RIDDLES).slice(0, 6);
-  let i = 0, misses = 0;
+  let i = 0, misses = 0, locked = false;
   const who = el('div', '', '🦊 PIP ASKS');
   who.style.cssText = 'font-size:11px;letter-spacing:.18em;font-weight:800;color:#b79ce8';
   const q = el('div', '');
@@ -403,6 +411,7 @@ function mkRiddles(b, api) {
   const row = el('div', 'labrow');
   b.append(who, q, row);
   const step = () => {
+    locked = false;
     if (i >= set.length) return api.done(misses === 0 ? 3 : misses <= 2 ? 2 : 1);
     const r = set[i];
     q.textContent = r.q;
@@ -411,7 +420,8 @@ function mkRiddles(b, api) {
       const t = btn(a);
       t.style.fontSize = '17px';
       t.onclick = () => {
-        if (a === r.a[0]) { t.classList.add('good'); api.sfx?.chime?.(); i += 1; api.say('Got it!'); setTimeout(() => { if (api.alive()) step(); }, 600); }
+        if (locked) return;
+        if (a === r.a[0]) { locked = true; t.classList.add('good'); api.sfx?.chime?.(); i += 1; api.say('Got it!'); setTimeout(() => { if (api.alive()) step(); }, 600); }
         else { t.classList.add('bad'); misses += 1; api.sfx?.blip?.(150, 0.25, 'square', 0.2); api.say('Not that one — try again'); }
       };
       row.append(t);
@@ -467,6 +477,7 @@ function mkQueue(b, api) {
     L = QUEUE_LEVELS[level];
     pos = L.start.slice();
     plan = [];
+    busy = false;   // unlocked here, not before the walk settles
     draw(); drawTray();
     api.say(`Plan Fluffy's walk to the bone — level ${level + 1} of ${QUEUE_LEVELS.length}`);
   };
@@ -492,16 +503,16 @@ function mkQueue(b, api) {
         return;
       }
       pos = [nx, ny]; draw(); api.sfx?.blip?.(720, 0.04, 'sine', 0.08);
+      if (pos[0] === L.bone[0] && pos[1] === L.bone[1]) break;   // she's home; spare cards are extra
     }
     await wait(220);
-    busy = false;
     if (pos[0] === L.bone[0] && pos[1] === L.bone[1]) {
       api.sfx?.chime?.();
       level += 1;
       if (level >= QUEUE_LEVELS.length) return api.done(3);
       api.say('She got it!');
       setTimeout(() => { if (api.alive()) load(); }, 700);
-    } else api.say('Not quite to the bone — add more cards');
+    } else { busy = false; api.say('Not quite to the bone — add more cards'); }
   };
   const clear = btn('CLEAR');
   clear.style.fontSize = '15px';
@@ -538,6 +549,11 @@ function genPipes(n, turns, seed) {
     const i = Math.floor(rnd() * m.length);
     m[i] = PIPE_MASK(m[i], 1);
   }
+  // a scramble can land on a solved board; turn one tile until it is not
+  for (let t = 0; t < 40 && pipeReach(m, n).has(n * n - 1); t++) {
+    const i = Math.floor(rnd() * m.length);
+    m[i] = PIPE_MASK(m[i], 1);
+  }
   return { n, m };
 }
 
@@ -564,7 +580,7 @@ function mkPipes(b, api) {
   cv.style.width = 'min(232px, 62vw)';
   b.append(cv);
   const c = cv.getContext('2d');
-  let board, round = 0;
+  let board, round = 0, locked = false;
   const paint = () => {
     const S = 58, n = 4;
     c.clearRect(0, 0, 232, 232);
@@ -585,6 +601,7 @@ function mkPipes(b, api) {
   };
   const load = () => {
     round += 1;
+    locked = false;
     if (round > 3) return api.done(3);
     const g = genPipes(4, 6 + round * 3, (Math.random() * 1e9) | 0);
     board = { m: g.m, live: pipeReach(g.m) };
@@ -592,6 +609,7 @@ function mkPipes(b, api) {
     api.say(`Round ${round} of 3 — tap a pipe to turn it. Water starts at the green dot`);
   };
   cv.onclick = (e) => {
+    if (locked) return;
     const r = cv.getBoundingClientRect();
     const x = Math.floor(((e.clientX - r.left) / r.width) * 4);
     const y = Math.floor(((e.clientY - r.top) / r.height) * 4);
@@ -601,7 +619,7 @@ function mkPipes(b, api) {
     board.live = pipeReach(board.m);
     api.sfx?.blip?.(430, 0.05, 'sine', 0.1);
     paint();
-    if (board.live.has(15)) { api.sfx?.chime?.(); api.say('Water flows!'); setTimeout(() => { if (api.alive()) load(); }, 750); }
+    if (board.live.has(15)) { locked = true; api.sfx?.chime?.(); api.say('Water flows!'); setTimeout(() => { if (api.alive()) load(); }, 750); }
   };
   load();
 }
@@ -610,7 +628,7 @@ function mkPipes(b, api) {
 const BAL_ROUNDS = [{ pile: [1, 2, 3], fixed: 0 }, { pile: [1, 2, 3, 4], fixed: 0 }, { pile: [1, 2, 3], fixed: 5 }];
 
 function mkBalance(b, api) {
-  let round = 0, side = 'L', left = [], right = [], fixed = 0, pile = [];
+  let round = 0, side = 'L', left = [], right = [], fixed = 0, pile = [], locked = false;
   const beam = el('div', '');
   beam.style.cssText = 'width:210px;height:6px;border-radius:3px;background:#b79ce8;transition:transform .35s';
   const pans = el('div', 'labrow');
@@ -641,6 +659,7 @@ function mkBalance(b, api) {
         pile.push(gone);
         api.sfx?.blip?.(360, 0.05, 'sine', 0.1);
         draw();
+        check();          // levelling it by taking a stone back counts
       })));
       box.append(head, tot, row);
       box.onclick = () => { side = k; draw(); };
@@ -658,7 +677,8 @@ function mkBalance(b, api) {
   };
   const check = () => {
     const L = sum(left) + fixed, R = sum(right);
-    if (L > 0 && L === R) {
+    if (!locked && L > 0 && L === R) {
+      locked = true;
       api.sfx?.chime?.();
       round += 1;
       if (round >= BAL_ROUNDS.length) return api.done(3);
@@ -668,6 +688,7 @@ function mkBalance(b, api) {
   };
   const start = () => {
     const R = BAL_ROUNDS[round];
+    locked = false;
     left = []; right = []; side = 'L'; fixed = R.fixed || 0; pile = R.pile.slice();
     draw();
     api.say(fixed ? `The stone on the left weighs ${fixed} — make the right match it` : 'Tap a pan to pick it, tap a stone to drop it in');
@@ -721,6 +742,11 @@ function mkHidden(b, api) {
   let found = 0;
   const drawIt = () => {
     drawCamp(c, spots);
+    spots.forEach((s) => {
+      if (!s[2]) return;
+      c.strokeStyle = '#8ce6a0'; c.lineWidth = 3;
+      c.beginPath(); c.arc(s[0], s[1], 18, 0, Math.PI * 2); c.stroke();
+    });
     c.fillStyle = '#fdf6ec';
     c.font = '800 15px ui-rounded, Nunito, system-ui, sans-serif';
     c.fillText(`FOUND ${found} / 5`, 14, 26);
@@ -734,8 +760,6 @@ function mkHidden(b, api) {
       if (spots[i][2]) continue;
       if (Math.hypot(x - spots[i][0], y - spots[i][1]) < 22) {
         spots[i][2] = true; found += 1;
-        c.strokeStyle = '#8ce6a0'; c.lineWidth = 3;
-        c.beginPath(); c.arc(spots[i][0], spots[i][1], 18, 0, Math.PI * 2); c.stroke();
         api.sfx?.blip?.(700 + found * 40, 0.1, 'sine', 0.16);
         drawIt();
         if (found === 5) { api.say('All five!'); setTimeout(() => { if (api.alive()) api.done(3); }, 500); }
@@ -774,7 +798,8 @@ function genMaze(seed) {
     const reach = bfsSet(wall, [1, 1], blocked);
     const free = [...reach].filter((k) => {
       const [x, y] = k.split(',').map(Number);
-      return !gates.some((g) => g[0] === x && g[1] === y) && !(x === 1 && y === 1);
+      if (gates.some((g) => g[0] === x && g[1] === y) || (x === 1 && y === 1)) return false;
+      return !keys.some((q) => q[0] === x && q[1] === y);   // one key per tile
     });
     if (!free.length) return null;
     const pick = free[Math.floor(rnd() * free.length)].split(',').map(Number);
@@ -829,12 +854,12 @@ function mkMaze(b, api) {
   status.style.cssText = 'font-size:13px;font-weight:800;color:#b79ce8;letter-spacing:.08em';
   b.append(cv, status, row);
   const c = cv.getContext('2d');
-  let M, pos, held, level = 0;
+  let M, pos, held, level = 0, won = false;
   const load = () => {
     let seed = (Math.random() * 1e9) | 0, m = null;
     for (let i = 0; i < 200 && !m; i++) m = genMaze(seed + i);
     if (!m) return api.done(1);
-    M = m; pos = M.start.slice(); held = new Set();
+    M = m; pos = M.start.slice(); held = new Set(); won = false;
     draw();
     api.say(`Level ${level + 1} of 2 — find a key, then walk through the gate`);
   };
@@ -858,9 +883,10 @@ function mkMaze(b, api) {
     });
     c.fillStyle = '#fdf6ec';
     c.beginPath(); c.arc(pos[0] * S + S / 2, pos[1] * S + S / 2, 7, 0, Math.PI * 2); c.fill();
-    status.textContent = `KEYS ${held.size}/${M.keys.length}  ·  GATES ${[...held].length}/${M.gates.length}`;
+    status.textContent = `KEYS ${held.size} / ${M.keys.length}`;
   };
   const move = (dx, dy) => {
+    if (won) return;
     const nx = pos[0] + dx, ny = pos[1] + dy;
     if (ny < 0 || nx < 0 || ny >= M.n || nx >= M.n || M.wall[ny][nx]) { api.sfx?.blip?.(170, 0.1, 'square', 0.14); return; }
     const gate = M.gates.findIndex((g) => g[0] === nx && g[1] === ny);
@@ -871,6 +897,7 @@ function mkMaze(b, api) {
     api.sfx?.blip?.(700, 0.04, 'sine', 0.08);
     draw();
     if (pos[0] === M.exit[0] && pos[1] === M.exit[1]) {
+      won = true;
       level += 1;
       if (level >= 2) return api.done(3);
       api.say('You found the way out!'); setTimeout(() => { if (api.alive()) load(); }, 700);
@@ -905,15 +932,14 @@ function mkWords(b, api) {
     pic.textContent = emoji;
     slots.innerHTML = ''; tiles.innerHTML = '';
     for (let k = 0; k < word.length; k++) slots.append(el('div', 'slot', ''));
-    shuffle(word.split('')).forEach((ch) => {
-      const t = el('button', 'tile', ch);
-      t.onclick = () => {
-        if (picked.length >= word.length) return;
-        picked.push(ch); t.remove();
-        const s = slots.children[picked.length - 1];
-        s.textContent = ch;
-        api.sfx?.blip?.(600 + picked.length * 60, 0.05, 'sine', 0.1);
-        if (picked.length === word.length) {
+    const place = (ch, from) => {
+      if (picked.length >= word.length) return;
+      picked.push(ch); from.remove();
+      const s = slots.children[picked.length - 1];
+      s.textContent = ch;
+      s.onclick = takeBack;          // a wrong letter is always one tap from coming back
+      api.sfx?.blip?.(600 + picked.length * 60, 0.05, 'sine', 0.1);
+      if (picked.length === word.length) {
           if (picked.join('') === word) { api.sfx?.chime?.(); api.say('Yes!'); i += 1; setTimeout(() => { if (api.alive()) step(); }, 620); }
           else {
             misses += 1; api.sfx?.blip?.(150, 0.24, 'square', 0.2);
@@ -921,7 +947,21 @@ function mkWords(b, api) {
             setTimeout(() => { if (api.alive()) step(); }, 900);
           }
         }
-      };
+    };
+    const takeBack = () => {
+      const k = picked.length - 1;
+      if (k < 0) return;
+      const ch = picked.pop();
+      slots.children[k].textContent = '';
+      slots.children[k].onclick = null;
+      const t = el('button', 'tile', ch);
+      t.onclick = () => place(ch, t);
+      tiles.append(t);
+      api.sfx?.blip?.(420, 0.05, 'sine', 0.1);
+    };
+    shuffle(word.split('')).forEach((ch) => {
+      const t = el('button', 'tile', ch);
+      t.onclick = () => place(ch, t);
       tiles.append(t);
     });
     api.say(`Word ${i + 1} of ${set.length}`);
@@ -967,7 +1007,9 @@ function mkMosaic(b, api) {
     const cell = innerHeight < 420 ? 34 : 42;
     grid.append(mk(M.rows.map((r) => r.replace(/[ABC]/g, '.')), cell, false));
     ref.append(mk(M.rows, cell < 40 ? 9 : 11, true));
+    const used = 'ABC'.split('').filter((l) => M.rows.join('').includes(l));
     M.pal.forEach((c, i) => {
+      if (!used.includes('ABC'[i])) return;
       const t = el('button', 'labbtn' + (i === sel ? ' sel' : ''));
       t.style.cssText = `width:44px;height:36px;min-width:44px;padding:0;background:${c}`;
       t.onclick = () => { sel = i; [...pal.children].forEach((n, j) => n.classList.toggle('sel', j === i)); };
@@ -1124,6 +1166,10 @@ export function selftest() {
 
   for (const M of MOSAICS) {
     if (M.rows.length !== 5 || M.rows.some((r) => r.length !== 5)) throw new Error('mosaic is not 5x5');
+    const body = M.rows.join('');
+    'ABC'.split('').forEach((l) => {
+      if (body.includes(l) && !M.pal['ABC'.indexOf(l)]) throw new Error(`mosaic uses colour ${l} with nothing to paint it`);
+    });
   }
   out.mosaics = MOSAICS.length;
 
@@ -1136,8 +1182,17 @@ export function selftest() {
   }
   out.missing = 5;
 
-  const bal = BAL_ROUNDS.map((R) => R.pile.reduce((a, b) => a + b, 0));
-  if (bal.some((t) => t % 2 && !BAL_ROUNDS[bal.indexOf(t)].fixed)) throw new Error('odd pile with no fixed stone cannot balance');
+  // every stone can sit on the left pan, the right pan, or stay in the pile
+  BAL_ROUNDS.forEach((R, ri) => {
+    const n = R.pile.length;
+    let ok = false;
+    for (let code = 0; code < 3 ** n && !ok; code++) {
+      let l = R.fixed, r = 0, c = code;
+      for (let i = 0; i < n; i++) { const at = c % 3; c = (c - at) / 3; if (at === 1) l += R.pile[i]; if (at === 2) r += R.pile[i]; }
+      if (l > 0 && l === r) ok = true;
+    }
+    if (!ok) throw new Error(`balance round ${ri + 1} cannot be levelled`);
+  });
   out.balance = BAL_ROUNDS.length;
   return out;
 }
