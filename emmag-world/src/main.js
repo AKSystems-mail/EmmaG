@@ -893,13 +893,13 @@ if (SEASON === 'winter') {
 const FP_LIFE = 60;
 const fpMat = new THREE.ShaderMaterial({
   transparent: true, depthWrite: false,
-  uniforms: { uCol: { value: new THREE.Color(0x8695ab) } },
+  uniforms: { uCol: { value: new THREE.Color(0x5f6d85) } },
   vertexShader: `attribute float aLife; varying float vL; varying vec2 vUv;
     void main() { vL = aLife; vUv = uv;
       gl_Position = projectionMatrix * modelViewMatrix * instanceMatrix * vec4(position, 1.0); }`,
   fragmentShader: `uniform vec3 uCol; varying float vL; varying vec2 vUv;
     void main() { float d = length((vUv - 0.5) * vec2(1.0, 0.72));
-      gl_FragColor = vec4(uCol, smoothstep(0.5, 0.14, d) * 0.5 * vL); }`,
+      gl_FragColor = vec4(uCol, smoothstep(0.5, 0.14, d) * 0.8 * vL); }`,
 });
 const printPools = [];
 function makePrintPool(geo, n, spread) {
