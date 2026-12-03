@@ -506,6 +506,7 @@ function mkQueue(b, api) {
       if (pos[0] === L.bone[0] && pos[1] === L.bone[1]) break;   // she's home; spare cards are extra
     }
     await wait(220);
+    if (!api.alive()) return;
     if (pos[0] === L.bone[0] && pos[1] === L.bone[1]) {
       api.sfx?.chime?.();
       level += 1;
@@ -919,13 +920,14 @@ const WORDS = [
 
 function mkWords(b, api) {
   const set = shuffle(WORDS).slice(0, 5);
-  let i = 0, misses = 0, picked = [];
+  let i = 0, misses = 0, picked = [], locked = false;
   const pic = el('div', '');
   pic.style.cssText = 'font-size:44px;line-height:1';
   const slots = el('div', 'labtiles');
   const tiles = el('div', 'labtiles');
   b.append(pic, slots, tiles);
   const step = () => {
+    locked = false;
     if (i >= set.length) return api.done(misses === 0 ? 3 : misses === 1 ? 2 : 1);
     const [word, emoji] = set[i];
     picked = [];
@@ -933,14 +935,14 @@ function mkWords(b, api) {
     slots.innerHTML = ''; tiles.innerHTML = '';
     for (let k = 0; k < word.length; k++) slots.append(el('div', 'slot', ''));
     const place = (ch, from) => {
-      if (picked.length >= word.length) return;
+      if (locked || picked.length >= word.length) return;
       picked.push(ch); from.remove();
       const s = slots.children[picked.length - 1];
       s.textContent = ch;
-      s.onclick = takeBack;          // a wrong letter is always one tap from coming back
+      [...slots.children].forEach((n, k) => { n.onclick = k === picked.length - 1 ? takeBack : null; });
       api.sfx?.blip?.(600 + picked.length * 60, 0.05, 'sine', 0.1);
       if (picked.length === word.length) {
-          if (picked.join('') === word) { api.sfx?.chime?.(); api.say('Yes!'); i += 1; setTimeout(() => { if (api.alive()) step(); }, 620); }
+          if (picked.join('') === word) { locked = true; api.sfx?.chime?.(); api.say('Yes!'); i += 1; setTimeout(() => { if (api.alive()) step(); }, 620); }
           else {
             misses += 1; api.sfx?.blip?.(150, 0.24, 'square', 0.2);
             api.say(`Not quite — it starts with ${word[0]}`);
@@ -950,10 +952,11 @@ function mkWords(b, api) {
     };
     const takeBack = () => {
       const k = picked.length - 1;
-      if (k < 0) return;
+      if (locked || k < 0) return;
       const ch = picked.pop();
       slots.children[k].textContent = '';
       slots.children[k].onclick = null;
+      if (k > 0) slots.children[k - 1].onclick = takeBack;
       const t = el('button', 'tile', ch);
       t.onclick = () => place(ch, t);
       tiles.append(t);
@@ -998,7 +1001,12 @@ function mkMosaic(b, api) {
       rows.forEach((row) => [...row].forEach((ch) => {
         const d = el('div', '');
         d.style.cssText = `width:${cell}px;height:${cell}px;border-radius:6px;background:${ch === '.' ? 'rgba(253,246,236,.07)' : M.pal['ABC'.indexOf(ch)]}`;
-        if (!target) { d.dataset.ch = ch; d.style.cursor = 'pointer'; d.onclick = () => { d.style.background = M.pal[sel]; d.dataset.ch = 'ABC'[sel]; api.sfx?.blip?.(520 + sel * 80, 0.05, 'sine', 0.1); done(); }; }
+        if (!target) { d.dataset.ch = ch; d.style.cursor = 'pointer'; d.onclick = () => {
+          d.dataset.ch = sel < 0 ? '.' : 'ABC'[sel];
+          d.style.background = sel < 0 ? 'rgba(253,246,236,.07)' : M.pal[sel];
+          api.sfx?.blip?.(520 + Math.max(sel, 0) * 80, 0.05, 'sine', 0.1);
+          done();
+        }; }
         g.append(d);
       }));
       return g;
@@ -1006,7 +1014,7 @@ function mkMosaic(b, api) {
     grid.innerHTML = ''; ref.innerHTML = ''; pal.innerHTML = '';
     const cell = innerHeight < 420 ? 34 : 42;
     grid.append(mk(M.rows.map((r) => r.replace(/[ABC]/g, '.')), cell, false));
-    ref.append(mk(M.rows, cell < 40 ? 9 : 11, true));
+    ref.append(mk(M.rows, cell, true));   // same size as the board, or she cannot read the target
     const used = 'ABC'.split('').filter((l) => M.rows.join('').includes(l));
     M.pal.forEach((c, i) => {
       if (!used.includes('ABC'[i])) return;
@@ -1015,6 +1023,10 @@ function mkMosaic(b, api) {
       t.onclick = () => { sel = i; [...pal.children].forEach((n, j) => n.classList.toggle('sel', j === i)); };
       pal.append(t);
     });
+    const er = el('button', 'labbtn', 'ERASE');
+    er.style.cssText = 'height:36px;padding:0 12px;font-size:12px';
+    er.onclick = () => { sel = -1; [...pal.children].forEach((n) => n.classList.remove('sel')); er.classList.add('sel'); };
+    pal.append(er);
     api.say('Pick a colour, then tap squares. Match the little picture');
   };
   const done = () => {

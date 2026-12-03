@@ -3511,6 +3511,7 @@ function interact() {
 }
 
 function updateNear() {
+  if (lab && lab.cur) { near = null; promptEl.hidden = true; actEl.hidden = true; return; }
   let best = null, bd = 3.1;
   const px = player.position.x, pz = player.position.z;
   if (giant && Math.hypot(giant.x - px, giant.z - pz) < 6.5) {
