@@ -4,6 +4,7 @@ import { clone as skClone } from 'three/addons/utils/SkeletonUtils.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { makeProblem, stepLevel, MAX_LEVEL } from './math.js';
 import { Sound } from './audio.js';
+import { Lab } from './lab.js';
 
 const $ = (s) => document.querySelector(s);
 const { clamp, lerp, smoothstep } = THREE.MathUtils;
@@ -1401,6 +1402,7 @@ function burst(pos, hex, n = 14, power = 3, up = 1.5) {
 const input = { x: 0, y: 0 };
 let camYaw = 0, camPitch = 0.52;
 let asCat = false;   // "Play as Fluffy": the cat is the player, Emma waits at camp
+let lab = null;      // the puzzle hall, fork-only; built at boot once the land exists
 const giAim = new THREE.Vector3();   // scratch: the giant's chest, for the camera aim
 let camDist = 9.6;
 const CAM_MIN = 4, CAM_MAX = 18;
@@ -1415,7 +1417,7 @@ const spread = () => { const [a, b] = [...pts.values()]; return Math.hypot(a.x -
 const stickEl = $('#stick'), knobEl = $('#knob');
 let tap = null;
 addEventListener('pointerdown', (e) => {
-  if (e.target.closest('button, #paint, .card, #prompt, #bigmap, #bookpanel')) return;
+  if (e.target.closest('button, #paint, .card, #prompt, #bigmap, #bookpanel, #lab')) return;
   pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
   if (pts.size === 2) {
     input.x = 0; input.y = 0; stickEl.style.display = 'none';
@@ -3435,6 +3437,7 @@ function caveGate(c) {
 
 function interact() {
   if (!near) return;
+  if (near.kind === 'lab') { lab.open(near.st); return; }
   if (near.kind === 'node') {
     const res = GATHER[near.node.type];
     takenAt.set(near.node.id, performance.now());
@@ -3515,6 +3518,15 @@ function updateNear() {
     promptEl.textContent = giant.awake ? 'The giant' : `The giant (${giant.n}/3)`;
     actEl.textContent = giant.awake ? 'Say hello' : 'Wake him';
     near = { kind: 'giant' };
+    return;
+  }
+  const ln = lab && !lab.cur ? lab.near(px, pz, bd) : null;
+  if (ln) {
+    const got = lab.prog[ln.st.id] | 0;
+    promptEl.hidden = false; actEl.hidden = false;
+    promptEl.textContent = ln.st.name;
+    actEl.textContent = got >= 3 ? 'Play again' : 'Play';
+    near = { kind: 'lab', st: ln.st };
     return;
   }
   for (const c of chunks.values()) {
@@ -6482,7 +6494,7 @@ function tick() {
   if (keys.has('s') || keys.has('arrowdown')) my += 1;
   if (keys.has('a') || keys.has('arrowleft')) mx -= 1;
   if (keys.has('d') || keys.has('arrowright')) mx += 1;
-  if (asleep || bigOpen || gate || riding || !$('#paint').hidden) { mx = 0; my = 0; }
+  if (asleep || bigOpen || gate || riding || !$('#paint').hidden || lab?.cur) { mx = 0; my = 0; }
   if (fishing || mini || skipStone) {
     if (Math.hypot(mx, my) > 0.2) { if (fishing) dropFish(); if (mini) { mini = null; $('#mini').hidden = true; } }
     mx = 0; my = 0;
@@ -7155,6 +7167,13 @@ seedFlies();
 updateObjective();
 refreshChunks(player.position.x, player.position.z, true);
 ensureRegion(Math.floor(player.position.x / R), Math.floor(player.position.z / R));
+// fork-only: the puzzle hall. Built here because it needs the land (hills, ponds,
+// camps) to already exist for findSpot to land on clear grass
+lab = new Lab({
+  scene, player, sfx, burst, hillAt, inWater, camps,
+  stopMove: () => { input.x = 0; input.y = 0; stickEl.style.display = 'none'; drag = null; },
+});
+lab.init();
 renderer.setAnimationLoop(tick);
 
 async function startGame(cat) {
@@ -7212,6 +7231,8 @@ if ('serviceWorker' in navigator) {
 // ponytail: test hook, only read by the headless harness (?debug)
 if (DBG) window.__w = {
   pushOut, save, scene, camera,
+  lab: () => lab,
+  labTest: () => lab.test(),
   fluffy: () => ({ sit: +catSit.toFixed(2), x: +fluffy.position.x.toFixed(2), z: +fluffy.position.z.toFixed(2),
     gap: +(fluffy.userData.gap || 0).toFixed(2), bank: !!iceWait, round: !!catRound }),
   rim: (on) => { let c = 0; scene.traverse((o) => { const mm = o.material; if (mm && mm.isMeshToonMaterial) { mm.userData.rim = on; mm.needsUpdate = true; c++; } }); return c; },
