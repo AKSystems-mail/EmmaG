@@ -3003,8 +3003,8 @@ let dreamSites = [], ringAt = null, doorMesh = null, bubble = null, doorOpen = f
 // ponytail: gold is faked with metalness + a warm emissive, because the scene
 // has no environment map and true metal would render black. Add a PMREM env if
 // the world ever gets one.
-// slot 5 stays the procedural knot; the null keeps the little box in slot 6
-const RELIC_FILES = ['leaf', 'log', 'feather', 'crystal', 'flatstone', null, 'box'];
+// slot 5 used to be the procedural knot; all seven are real models now
+const RELIC_FILES = ['leaf', 'log', 'feather', 'crystal', 'flatstone', 'knot', 'box'];
 const relicProto = [];
 const swapRelic = (i) => {
   const proto = relicProto[i], s = dreamSites[i];
