@@ -25,7 +25,7 @@ COLORS = {
 }
 METAL = {ROPE: (0.0, 0.9), GOLD: (0.55, 0.34)}
 
-R_MAIN, R_TWINE = 0.60, 0.14       # twine is ->23% of the rope: 15% vanished, 30% blobbed
+R_MAIN, R_TWINE = 0.80, 0.16       # twine is ->23% of the rope: 15% vanished, 30% blobbed
 NSEG = 110                         # samples along the curve
 SIDES = 8                          # 6 read as a flat ribbon, 8 still faceted
 WRAPS = 10                         # integer, or the spiral does not close at the seam
@@ -59,9 +59,11 @@ def emit(p0, p1, p2, color, inside):
 def curve(t):
     """Trefoil, unit-ish. cloverleaf as an overhand knot closed on itself."""
     s, c = math.sin(t), math.cos(t)
-    return (s + 2 * math.sin(2 * t),
-            c - 2 * math.cos(2 * t),
-            -math.sin(3 * t) * 1.4)
+    # the lobes are pulled in (1.8, not 2) so the coils sit against each other:
+    # at 2 the knot read as a loose pretzel with air through the middle
+    return (s + 1.8 * math.sin(2 * t),
+            c - 1.8 * math.cos(2 * t),
+            -math.sin(3 * t) * 1.2)
 
 
 def frame(t, eps=1e-3):
