@@ -2969,14 +2969,14 @@ function giantTick(dt, t) {
 // folder with a light around it: one set to look at, no two alike. She takes one
 // at a time and walks it back to the ring, which lights a socket each time.
 const DREAM_LINES = [
-  'That one was of summer.', 'That one had a river in it.', 'That one was the colour of your coat.',
+  'That one was of summer.', 'That one had a river in it.', 'That one was of flying.',
   'That one was very loud.', 'That one had a mountain in it.', 'That one was of rain.',
   'That one was of you, little one.',
 ];
 const DREAMS = [
   { name: 'a leaf',       rx: 0,  rz: 1,  col: 0xb9ee8a, need: null },
   { name: 'a log',        rx: 1,  rz: 0,  col: 0xd8b27a, need: ['wood', 4] },
-  { name: 'a flower',     rx: 1,  rz: 1,  col: 0xff9ecb, need: ['bloom', 3] },
+  { name: 'a feather',    rx: 1,  rz: 1,  col: 0xf6e7c8, need: ['bloom', 3] },
   { name: 'a crystal',    rx: -1, rz: 1,  col: 0xa8e6ff, need: ['spark', 2] },
   { name: 'a flat stone', rx: -1, rz: 0,  col: 0xc9d4e6, need: ['stone', 4] },
   { name: 'a knot',       rx: 0,  rz: -1, col: 0xffd76e, need: ['ask'] },
@@ -2986,7 +2986,7 @@ const DREAMS = [
 const RELIC_SHAPES = [
   () => new THREE.OctahedronGeometry(0.62),
   () => new THREE.TetrahedronGeometry(0.72),
-  () => new THREE.IcosahedronGeometry(0.6),
+  () => new THREE.ConeGeometry(0.34, 1.5, 4).scale(1, 1, 0.4),
   () => new THREE.DodecahedronGeometry(0.56),
   () => new THREE.ConeGeometry(0.5, 0.95, 5),
   () => new THREE.TorusGeometry(0.46, 0.17, 4, 10),
