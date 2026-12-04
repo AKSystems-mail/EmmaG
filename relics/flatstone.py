@@ -15,7 +15,9 @@ import struct
 
 STONE, GOLD = 0, 1
 COLORS = {
-    STONE: (0.812, 0.878, 0.922),   # #cfe0eb, the icy blue of the reference
+    STONE: (0.294, 0.353, 0.431),   # #4b5a6e, the reference slate pulled well down:
+    #                                 the game adds the dream colour as emissive at 0.3,
+    #                                 which lifts a pale stone back to near-white
     GOLD: (0.949, 0.757, 0.306),    # #f2c14e, the set's gold
 }
 # metalness 1.0 needs an env map the game does not have; 0.55 is the locked recipe
@@ -92,7 +94,7 @@ def rim_at(fx, fz):
     k = math.hypot(fx, fz) or 1.0
     return (fx / k * 42.0 * 1.16, WAIST + 1.0, fz / k * 42.0)
 
-def rod(a, b, w, up=1.8, down=2.0):
+def rod(a, b, w, up=0.3, down=2.2):
     """A gold vein between two surface points.
 
     Trapezoid, not a box: a flat plate flush with the stone is only edge-on
@@ -143,8 +145,8 @@ def cracks():
     # one chunky patch where two cracks meet: the reference's widest gold is a
     # wedge, not a hairline, and a uniform stripe reads as a painted line
     wedge = [top_at(-0.46, 0.16), top_at(-0.30, 0.02), top_at(-0.52, 0.00)]
-    rod(wedge[0], wedge[1], 6.0, up=1.8, down=2.0)
-    rod(wedge[1], wedge[2], 6.0, up=1.8, down=2.0)
+    rod(wedge[0], wedge[1], 6.0, up=0.35, down=2.4)
+    rod(wedge[1], wedge[2], 6.0, up=0.35, down=2.4)
 
 def build():
     build_stone()
