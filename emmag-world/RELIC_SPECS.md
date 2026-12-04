@@ -47,101 +47,78 @@ grain.
 
 ---
 
-## 1. The leaf — *"That one was of summer."*
-Gate: none, sits by the first camp.
+## What shipped
 
-**Silhouette:** one broad leaf, roughly a fat teardrop, widest at 40% of its
-length, tapering to a sharp point, with a stub of stem at the base. Curled
-lengthwise into a shallow taco so it is not a flat plate.
-**Size:** 1.0 long, 0.55 wide, 0.20 deep.
-**The one detail:** a raised central rib running the full length, thicker than the
-blade is at its edge — it reads as a ridge at any distance.
-**Colour:** young green, facets a step darker where it curls.
-**No:** fine veins, serrated edges, autumn brown, dew, leaves-in-a-pile.
+Measured from `public/models/*.glb`. `relics/*.py` builds or recolours; the
+loader in `src/main.js` (`RELIC_FILES`, `loadRelic`) fits each to 1.6 u and
+paints any material named `*gold*` with the set recipe.
 
-## 2. The log — *"That one had a river in it."*
-Gate: 4 Wood.
+| # | relic | file | source | tris | materials |
+|---|---|---|---|---|---|
+| 1 | leaf | `relic_leaf.glb` | `relics/leaf.py` | 296 | Body, Gold |
+| 2 | log | `relic_log.glb` | bought, `relics/gold_part.py cut rings` | 372 | log, bright_log, gold rings |
+| 3 | feather | `relic_feather.glb` | bought, `gold_part.py shaft` | 468 | mat21, mat22, gold quill |
+| 4 | crystal | `relic_crystal.glb` | bought, no gold part — procedural cup in `loadRelic` | 460 | mat3, mat24 |
+| 5 | flat stone | `relic_flatstone.glb` | `relics/flatstone.py` | 210 | Body, Gold |
+| 6 | knot | `relic_knot.glb` | `relics/knot.py` | 2860 | Rope, Gold |
+| 7 | little box | `relic_box.glb` | Quaternius chest, `relics/box.py` | 2914 | wood, gold trim |
 
-**Silhouette:** a short fat cylinder lying on its side, cut flat at both ends,
-one end angled. Six flat facets around the bark — a hexagonal prism, not a smooth
-tube.
-**Size:** 1.1 long, 0.42 across.
-**The one detail:** a broken branch stub, 0.18 long, sticking out of the top third
-of one side. It breaks the tube shape and reads from across the field.
-**Colour:** cut wood, facets a step darker on the shaded side.
-**No:** photoreal bark texture, moss, leaves, growth rings drawn as thin lines,
-fire, smoke.
+Total 516 KB. Only the knot and the box break the old 400-tri budget; the
+knot earns it (a rope has to curve), the box does not (2,914 tris for something
+15 px wide at play distance).
 
-## 3. The feather — *"That one was of flying."*
-Gate: 3 Bloom.
+## Per-relic notes
 
-**Silhouette:** one long slim blade standing on end, quill down the centre, vane
-asymmetric — one side fuller than the other — tapering to a fine tip. Slight
-sideways curve.
-**Size:** 1.2 long, 0.28 wide, 0.14 thick.
-**The one detail:** the quill is a raised spine, visibly thicker than the vane,
-proud of it on both faces and poking out 0.1 past the base as a bare shaft.
-**Colour:** cream, facets a step darker along the quill.
-**No:** individual barbs, downy fluff, white-blue, bird attached, handwriting.
+**1. leaf** — hand-built. Green blade, curved into a shallow taco, gold stem
+and veins. Emissive 0.3 keeps the facets readable; the gold is on the stem, so
+it survives the spin.
 
-## 4. The crystal — *"That one was very loud."*
-Gate: 2 Spark.
+**2. log** — the bought model keeps its own bark colour; the scripted recolour
+gilds only the growth rings on the cut faces. A band around the middle was
+rejected: it read as a barrel hoop.
 
-**Silhouette:** a cluster of three hexagonal prisms, the tallest 40% taller than
-the next, all three leaning apart from a common base, each ending in a sharp
-six-sided point. Reads as a spike cluster, never a single lump.
-**Size:** 0.9 tall, 0.55 across the base.
-**The one detail:** crisp hexagonal cross-sections — you can count the flat faces
-on each shaft.
-**Colour:** ice blue, facets a step darker; the points brightest.
-**No:** caustics, sparkles, stars, transparent glass, geodes with a hollow centre,
-colour gradient.
+**3. feather** — the bought model shares one material across the quill and the
+barb edges, so `gold_part.py` had to rename the shaft mesh and give it a
+material of its own. Thin stem means the gold reads 6/10 in game: accepted.
 
-## 5. The flat stone — *"That one had a mountain in it."*
-Gate: 4 Stone.
+**4. crystal** — the bought cluster has no accent geometry at all, so
+`loadRelic` adds a gold cup (open cylinder, 6 sides, 30% of the width) at its
+base. A torus collar read as a hoop slipped over the middle.
 
-**Silhouette:** a wide low disc, seen edge-on a stripe, seen above a plate. Edge is
-irregular — seven or eight uneven straight cuts, not a circle. One corner chipped
-off at a shallow angle.
-**Size:** 1.1 across, 0.24 thick.
-**The one detail:** the top face is worn into a shallow bowl, lowest in the middle,
-like a plate someone has used for years.
-**Colour:** river slate, the bowl slightly darker than the rim.
-**No:** pebbles, sand, water, a stack of stones, lichen dots.
+**5. flat stone** — kintsugi. Cracks are raised gold trapezoids, ~3–4% of the
+slab width; 7–10% merged into a blob, 2% vanished. The stone is `#4b5a6e`
+because the dream emissive (0.3 of a pale blue) lifts anything lighter back to
+near-white. Seams sit 0.3 u proud — flush was requested and works *because* of
+the contrast, not despite the height.
 
-## 6. The knot — *"That one was of rain."*
-Gate: one question to the giant.
+**6. knot** — trefoil, not the reference's loose overhand, which read as a
+squiggle at ring distance. Near-black rope (`#241708`) for the same emissive
+reason as the stone; 8-sided tube; the gold cord's centre sits outside the rope
+radius so a bead of it stands proud instead of sinking between facets. Lobes
+1.8 and rope 0.80: looser reads as air, tighter (0.88) fused the centre.
 
-**Silhouette:** a single overhand knot in thick rope, both ends tucked back under,
-so the whole thing reads as a ring with one fat diagonal bulge across it.
-**Size:** 0.8 across, rope 0.24 thick.
-**The one detail:** rope twist shown as four or five flat blocks stacked along the
-cord — chunky facets, not a spiral drawn with lines.
-**Colour:** rope gold, facets a step darker in the two places the cord crosses
-itself.
-**No:** frayed ends, several knots, a bow, a noose, rope burns, a hand.
-
-## 7. The little box — *"That one was of you, little one."*
-Gate: appears beside the giant only once six dreams are home.
-
-**Silhouette:** a small lidded box, roughly a cube, lid slightly wider than the
-base so there is a visible lip all the way round. One straight seam where the lid
-meets the base.
-**Size:** 0.6 cube, lid lip 0.06 proud.
-**The one detail:** a single small notch cut out of the lid edge, a thumb's width,
-as the catch. Nothing else on it.
-**Colour:** warm amber, the lip and its shadow a step darker.
-**No:** hinges, padlocks, keys, ornament, carved patterns, an open lid, anything
-inside.
+**7. little box** — the chest is one primitive on a 32×32 palette atlas that
+only samples two texels, and the atlas is mostly white, so it would mip down to
+pale. `box.py` bakes the two colours into two materials and drops the texture.
+Gold is the frame and keyhole surround.
 
 ---
 
-## Build notes (mine, not Gemini's)
+## Open
 
-- `public/models/relic_<name>.glb`, metres = world units, Y up, origin at base
-  centre, front +Z, max 400 tris, flat shading baked in (`shade_flat()`), one
-  material with `color` + `emissive` set from `DREAMS[i].col`, no textures.
-- Blender 5.2.3 headless via `~/opt/blender-5.2.3-linux-x64` (see
-  `procedural-3d-assets` skill for the export incantation).
-- `RELIC_SHAPES[i]` becomes a swap-in like the world's `swapGeo()`: primitive
-  first, GLB replaces it when loaded, so the ring is never empty on a slow load.
+- Nothing has been seen in the ring with all seven placed — size 1.6, float
+  1.2 and the spin are only verified one relic at a time.
+- Gold-survives-the-spin is untested for the flat stone (gold is all on the top
+  face) and the crystal (the cup is at the base).
+- Decimating the box and the knot would halve the relic payload; not done.
+
+## Build notes
+
+- `relics/*.py` write straight GLB (no Blender): positions + flat normals per
+  triangle, one material per colour, `baseColorFactor` in **linear** light.
+- Gold recipe: `#f2c14e`, metalness 0.55, roughness 0.34; the game then forces
+  `0xffcc4d` / 0.6 / 0.3 with a warm emissive, because there is no env map.
+- `RELIC_FILES[i]` holds the file name per socket; `null` keeps a procedural
+  fallback. `RELIC_SHAPES[i]` is only the pre-load primitive.
+- `relics/preview_glb.html` renders any GLB with the game's gold recipe —
+  copy it into `dist/` after every build.
