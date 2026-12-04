@@ -2994,6 +2994,50 @@ const RELIC_SHAPES = [
 ];
 const DREAM_SOCKETS = 7;
 let dreamSites = [], ringAt = null, doorMesh = null, bubble = null, doorOpen = false;
+
+// Real relic models, made in relics/*.py. Two materials each — the dream colour
+// and a gold detail — so they cannot be merged into one geometry like the world
+// packs: each lands as a group, swapped in over the primitive when it arrives.
+// ponytail: gold is faked with metalness + a warm emissive, because the scene
+// has no environment map and true metal would render black. Add a PMREM env if
+// the world ever gets one.
+const RELIC_FILES = ['leaf'];
+const relicProto = [];
+const swapRelic = (i) => {
+  const proto = relicProto[i], s = dreamSites[i];
+  if (!proto || !s || !s.core) return;
+  const g = proto.clone();
+  g.traverse((o) => { if (o.isMesh) o.castShadow = true; });
+  s.g.remove(s.core);
+  s.core = g;
+  s.g.add(g);
+  relicProto[i] = null;               // once only, so a reload cannot stack two
+};
+const loadRelic = (i, name, h) => loadPack(`/models/relic_${name}.glb`, (gl) => {
+  const d = DREAMS[i], g = new THREE.Group();
+  for (const q of fitAll(partsOf(gl), h)) {
+    const m = q.mat.clone();
+    m.flatShading = true;
+    if (/gold/i.test(q.mat.name || '')) {
+      m.color.set(0xf2c14e); m.metalness = 0.55; m.roughness = 0.34;
+      m.emissive.set(0xffb020); m.emissiveIntensity = 0.3;
+    } else {
+      // a real model has facets worth reading: at the primitive's 1.3 emissive
+      // the silhouette blew out to white and the leaf shape disappeared
+      m.color.set(d.col); m.emissive.set(d.col); m.emissiveIntensity = 0.3;
+    }
+    m.needsUpdate = true;
+    const mesh = new THREE.Mesh(q.geo, m);
+    mesh.castShadow = true;
+    g.add(mesh);
+  }
+  g.position.y = 1.2;                 // the float height the primitive used
+  relicProto[i] = g;
+  swapRelic(i);
+});
+// 1.2u matched the old primitives but read as a thumbnail in play; 1.6 is
+// still under Emma's 2.03 and keeps the plinth from looking like a shelf
+DREAMS.forEach((d, i) => { if (RELIC_FILES[i]) loadRelic(i, RELIC_FILES[i], 1.6); });
 let swirl = [], portalLight = null;
 
 const dreamCarry = () => (save.carry >= 0 && save.carry < DREAM_SOCKETS ? save.carry : -1);
@@ -3132,6 +3176,7 @@ function ensureDreams() {
     g.add(base, core);
     scene.add(g);
     dreamSites[i] = { ...d, i, g, ball, core, taken: dreamTaken(i) };
+    swapRelic(i);   // the model may have landed before the ring did
     g.visible = !dreamSites[i].taken;
   });
   doorOpen = dreamsHome() >= DREAM_SOCKETS && !!(giant && giant.awake);

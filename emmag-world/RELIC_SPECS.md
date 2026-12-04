@@ -12,15 +12,21 @@ material is emissive, flat-shaded, single colour. So the score is:
 3. **colour** — the only thing that reads at 20 u in a bright world.
 
 Everything below the silhouette is wasted work. No textures, no fine lines, no
-second colour, no grain.
+grain.
 
 ## Shared rules for every relic
 
 - Max dimension **1.2 u**. Nothing flat: minimum thickness **0.12 u** (a flat blade
   vanishes when it turns edge-on).
 - **≤ 400 triangles.** Built by hand from primitives, not sculpted.
-- **One colour**, from the palette below, with flat facets a shade darker to show
-  form. No gradients, no texture, no gloss, no metal.
+- **Two materials.** The dream colour from the palette below, plus **metallic
+  gold** on whatever part would be metal on the real thing: a stem, a rim, a
+  band, a hinge, a knot's ends. Gold is never the whole object — it is the
+  detail that makes the eye stop. Everything else stays flat and matte.
+- Gold recipe that actually reads gold: base `#f2c14e`, metalness **0.55**,
+  roughness **0.34**. Full metalness (1.0) needs an environment map to reflect;
+  the game has none, so it rendered as dark bronze. Chunk it up too — a 4 px
+  stem cannot read as metal at any setting.
 - Stands on its own base, origin at the bottom centre, front facing +Z.
 - Low-poly toy look, same family as the rest of the world: chunky, faceted,
   slightly handmade. Never ornate.
