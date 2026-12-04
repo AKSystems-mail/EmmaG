@@ -15,6 +15,8 @@ import json
 import math
 import struct
 
+SIDES = 20   # 6 read as a hex prism, 12 showed wide facets; 20 is round and still ~350 tris
+
 BARK, GOLD = 0, 1
 COLORS = {
     # the dream colour for this relic is #d8b27a, but that cut-wood tone left
@@ -122,7 +124,7 @@ def axis_at(i):
         d = vsub(st[i + 1][0], st[i - 1][0])
     return vnorm(d)
 
-def cut_face(i, color, bands, lift0=0.0, lift_step=0.7):
+def cut_face(i, color, bands, lift0=0.9, lift_step=0.7):
     """Concentric gold growth rings on a cut end. Bands are (outer, inner)
     fractions of the log radius; a band lifted a little further out than the one
     before it catches its own facet of light, which is what makes flat facets
@@ -137,50 +139,44 @@ def cut_face(i, color, bands, lift0=0.0, lift_step=0.7):
     ref = vadd(face, d, -out * 10.0)       # everything faces away from inside
     for j, (ro, ri) in enumerate(bands):
         base = vadd(face, d, out * lift_step * j)
-        A = ring(base, s, u, ro * r, ro * r, 6, math.pi / 6)
+        A = ring(base, s, u, ro * r, ro * r, SIDES, math.pi / SIDES)
         if ri < 1e-6:
-            for k in range(6):
-                emit(base, A[(k + 1) % 6], A[k], color, ref)
+            for k in range(SIDES):
+                emit(base, A[(k + 1) % SIDES], A[k], color, ref)
         else:
-            B = ring(base, s, u, ri * r, ri * r, 6, math.pi / 6)
-            for k in range(6):
-                k2 = (k + 1) % 6
+            B = ring(base, s, u, ri * r, ri * r, SIDES, math.pi / SIDES)
+            for k in range(SIDES):
+                k2 = (k + 1) % SIDES
                 emit(A[k], A[k2], B[k2], color, ref)
                 emit(A[k], B[k2], B[k], color, ref)
 
 def stub():
     """One branch stump on top, cut flat and ringed gold the same way -- the
     second gold detail is what stops the eye reading the ends as stickers."""
-    base = (8.0, 13.0, 0.0)
-    top = (11.0, 36.0, -3.0)
-    st = [((base[0], base[1], base[2]), 8.6, 8.6),
-          ((top[0], top[1], top[2]), 5.8, 5.8)]
-    loft(st, 5, (0, 0, 1), BARK, caps=(False, False), phase=0.3)
+    # short and fat, leaning off-centre: a long straight stub on the top centre
+    # turned the log into a mallet in every view
+    base = (6.0, 14.0, 1.0)
+    top = (13.0, 27.0, -3.0)
+    st = [((base[0], base[1], base[2]), 9.4, 9.4),
+          ((top[0], top[1], top[2]), 7.2, 7.2)]
+    loft(st, 8, (0, 0, 1), BARK, caps=(False, False), phase=0.3)
     d = vnorm(vsub(top, base))
     s = vnorm(vcross(d, (0, 0, 1)))
     u = vnorm(vcross(s, d))
     ref = vadd(base, d, -10.0)             # face away from the stump
-    A = ring(top, s, u, 5.8, 5.8, 5, 0.3)
-    for k in range(5):
-        emit(top, A[(k + 1) % 5], A[k], GOLD, ref)
-
-def hoop():
-    """A gold band round the middle. The cut-end rings only exist on two flat
-    faces, so from most angles the log showed no gold at all in play; a band
-    catches light from every side and is what a bound log would have anyway."""
-    # 22 units wide, not 14: at 1.6u in the ring a narrow band vanished into
-    # one facet and the log showed no gold from most angles
-    st = [((12.0, 5.9, 0.0), 18.6, 18.6), ((34.0, 4.0, 0.0), 18.2, 18.2)]
-    loft(st, 6, (0, 0, 1), GOLD, caps=(False, False), phase=math.pi / 6)
+    A = ring(top, s, u, 7.2, 7.2, 8, 0.3)
+    for k in range(8):
+        emit(top, A[(k + 1) % 8], A[k], GOLD, ref)
 
 def build():
     st = stations()
-    loft(st, 6, (0, 0, 1), BARK, caps=(True, True), phase=math.pi / 6)
-    RINGS = [(1.0, 0.80), (0.66, 0.46), (0.30, 0.0)]
+    loft(st, SIDES, (0, 0, 1), BARK, caps=(True, True), phase=math.pi / SIDES)
+    # thin gold growth rings on the bark face -- a gold disc with brown lines
+    # reads as painted wood; a brown face with gold rings reads as gold inlay
+    RINGS = [(0.88, 0.80), (0.62, 0.54)]
     cut_face(0, GOLD, RINGS)
     cut_face(len(st) - 1, GOLD, RINGS)
     stub()
-    hoop()
 
 def normalize():
     """Fit the largest dimension to 120 and stand the model on y=0, centred in
