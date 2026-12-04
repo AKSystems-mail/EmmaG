@@ -3003,7 +3003,7 @@ let dreamSites = [], ringAt = null, doorMesh = null, bubble = null, doorOpen = f
 // ponytail: gold is faked with metalness + a warm emissive, because the scene
 // has no environment map and true metal would render black. Add a PMREM env if
 // the world ever gets one.
-const RELIC_FILES = ['leaf', 'log', 'feather', 'crystal'];
+const RELIC_FILES = ['leaf', 'log', 'feather', 'crystal', 'flatstone'];
 const relicProto = [];
 const swapRelic = (i) => {
   const proto = relicProto[i], s = dreamSites[i];
