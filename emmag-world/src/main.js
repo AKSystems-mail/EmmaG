@@ -3003,7 +3003,7 @@ let dreamSites = [], ringAt = null, doorMesh = null, bubble = null, doorOpen = f
 // ponytail: gold is faked with metalness + a warm emissive, because the scene
 // has no environment map and true metal would render black. Add a PMREM env if
 // the world ever gets one.
-const RELIC_FILES = ['leaf', 'log', 'feather'];
+const RELIC_FILES = ['leaf', 'log', 'feather', 'crystal'];
 const relicProto = [];
 const swapRelic = (i) => {
   const proto = relicProto[i], s = dreamSites[i];
@@ -3017,10 +3017,12 @@ const swapRelic = (i) => {
 };
 const loadRelic = (i, name, h) => loadPack(`/models/relic_${name}.glb`, (gl) => {
   const d = DREAMS[i], g = new THREE.Group();
+  let hasGold = false;
   for (const q of fitAll(partsOf(gl), h, 'max')) {
     const m = q.mat.clone();
     m.flatShading = true;
     if (/gold/i.test(q.mat.name || '')) {
+      hasGold = true;
       // brighter than the leaf's f2c14e: this log's bark is near-black, and at
       // 0.3 emissive the rings sank into it as tan. no env map, so the colour
       // and the self-glow have to carry the metal, not reflections
@@ -3037,6 +3039,23 @@ const loadRelic = (i, name, h) => loadPack(`/models/relic_${name}.glb`, (gl) => 
     const mesh = new THREE.Mesh(q.geo, m);
     mesh.castShadow = true;
     g.add(mesh);
+  }
+  if (!hasGold) {
+    // a bought model with no gold of its own gets a setting: a slim collar at
+    // its base. gold on one flat face vanishes for half of every spin, so the
+    // ring belongs at the widest part of the bottom, not on a facet
+    g.updateMatrixWorld(true);
+    const b = new THREE.Box3().setFromObject(g), sz = b.getSize(new THREE.Vector3());
+    // a torus read as a hoop slipped over the middle, so this is a cup: open at
+    // the top, narrow at the foot, hugging the cluster where the shards meet
+    const r = Math.max(sz.x, sz.z) * 0.3, hh = sz.y * 0.22;
+    const collar = new THREE.Mesh(new THREE.CylinderGeometry(r, r * 0.68, hh, 6, 1, true),
+      new THREE.MeshStandardMaterial({
+        color: 0xffcc4d, metalness: 0.6, roughness: 0.3, flatShading: true,
+        emissive: 0xffa41a, emissiveIntensity: 0.8, side: THREE.DoubleSide,
+      }));
+    collar.position.y = b.min.y + hh * 0.5;
+    g.add(collar);
   }
   g.position.y = 1.2;                 // the float height the primitive used
   relicProto[i] = g;
