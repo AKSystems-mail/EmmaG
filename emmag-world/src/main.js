@@ -491,11 +491,13 @@ const partsOf = (gl) => {
 };
 // centre x/z, sit on y=0, scale to height h -- the packs ship at wildly
 // different scales (a 3 m tree and a 21 m dock in the same download)
-const fitAll = (ps, h) => {
+const fitAll = (ps, h, fit) => {
   const box = new THREE.Box3();
   for (const p of ps) { p.geo.computeBoundingBox(); box.union(p.geo.boundingBox); }
   const s = box.getSize(new THREE.Vector3());
-  const k = h ? h / s.y : 1;
+  // 'max' fits the longest axis: a log is wider than it is tall, and fitting
+  // its height would blow it up to 3.8u in the ring
+  const k = h ? h / (fit === 'max' ? Math.max(s.x, s.y, s.z) : s.y) : 1;
   const dx = -(box.min.x + box.max.x) / 2, dy = -box.min.y, dz = -(box.min.z + box.max.z) / 2;
   for (const p of ps) p.geo.translate(dx, dy, dz).scale(k, k, k);
   return ps;
@@ -3001,7 +3003,7 @@ let dreamSites = [], ringAt = null, doorMesh = null, bubble = null, doorOpen = f
 // ponytail: gold is faked with metalness + a warm emissive, because the scene
 // has no environment map and true metal would render black. Add a PMREM env if
 // the world ever gets one.
-const RELIC_FILES = ['leaf'];
+const RELIC_FILES = ['leaf', 'log'];
 const relicProto = [];
 const swapRelic = (i) => {
   const proto = relicProto[i], s = dreamSites[i];
@@ -3015,16 +3017,18 @@ const swapRelic = (i) => {
 };
 const loadRelic = (i, name, h) => loadPack(`/models/relic_${name}.glb`, (gl) => {
   const d = DREAMS[i], g = new THREE.Group();
-  for (const q of fitAll(partsOf(gl), h)) {
+  for (const q of fitAll(partsOf(gl), h, 'max')) {
     const m = q.mat.clone();
     m.flatShading = true;
     if (/gold/i.test(q.mat.name || '')) {
       m.color.set(0xf2c14e); m.metalness = 0.55; m.roughness = 0.34;
       m.emissive.set(0xffb020); m.emissiveIntensity = 0.3;
     } else {
-      // a real model has facets worth reading: at the primitive's 1.3 emissive
-      // the silhouette blew out to white and the leaf shape disappeared
-      m.color.set(d.col); m.emissive.set(d.col); m.emissiveIntensity = 0.3;
+      // keep the model's own colour -- the log's bark is deliberately darker
+      // than the dream palette so the gold rings can contrast; the dream colour
+      // still drives the glow. a real model has facets worth reading, so the
+      // emissive is well under the primitive's 1.3 or the form blows out
+      m.emissive.set(d.col); m.emissiveIntensity = 0.3;
     }
     m.needsUpdate = true;
     const mesh = new THREE.Mesh(q.geo, m);
@@ -3151,6 +3155,18 @@ function ensureDreams() {
     const s = i === DREAM_SOCKETS - 1
       ? { x: giant.x - towards.z * 8, z: giant.z + towards.x * 8 }
       : spot(d.rx, d.rz);
+    // spot() is also where the world's sleeping stones are placed, so a relic
+    // dropped on that exact point floats inside a grey 1.15 stone and vanishes.
+    // Nudge it clear -- 9u reads as "next to the stone", not "inside" it.
+    if (i !== DREAM_SOCKETS - 1) {
+      const a = (d.rx * 1.7 + d.rz * 2.3) % (Math.PI * 2);
+      const detour = [[9, 0], [-9, 0], [0, 9], [0, -9], [7, 7], [-7, -7]];
+      for (const [ox, oz] of detour) {
+        const tx = s.x + Math.cos(a) * ox - Math.sin(a) * oz;
+        const tz = s.z + Math.sin(a) * ox + Math.cos(a) * oz;
+        if (!inWater(tx, tz, 3)) { s.x = tx; s.z = tz; break; }
+      }
+    }
     // never inside his clearing: a relic at his feet reads as part of him
     const gd = Math.hypot(s.x - giant.x, s.z - giant.z);
     if (gd < 14) { s.x = giant.x + ((s.x - giant.x) / (gd || 1)) * 14; s.z = giant.z + ((s.z - giant.z) / (gd || 1)) * 14; }
