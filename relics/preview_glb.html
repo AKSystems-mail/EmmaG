@@ -1,0 +1,79 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>GLB preview</title>
+<style>html,body{margin:0;height:100%;overflow:hidden;background:#e9e6df}canvas{display:block}</style>
+<script type="importmap">
+{"imports":{"three":"https://unpkg.com/three@0.160.0/build/three.module.js",
+ "three/addons/":"https://unpkg.com/three@0.160.0/examples/jsm/"}}
+</script>
+<script type="module">
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+
+// one page for any relic GLB: preview.html?m=relic_log.glb&gold=f2c14e
+const q = new URLSearchParams(location.search);
+const file = q.get('m') || 'relic_log.glb';
+const goldHex = q.get('gold') || 'f2c14e';
+
+const r = new THREE.WebGLRenderer({ antialias: true });
+r.setSize(innerWidth, innerHeight);
+r.toneMapping = THREE.ACESFilmicToneMapping;
+r.toneMappingExposure = 1.05;
+r.outputColorSpace = THREE.SRGBColorSpace;
+document.body.appendChild(r.domElement);
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0xe9e6df);
+const pm = new THREE.PMREMGenerator(r);
+scene.environment = pm.fromScene(new RoomEnvironment(), 0.04).texture;
+
+const cam = new THREE.PerspectiveCamera(35, innerWidth / innerHeight, 0.01, 100);
+scene.add(new THREE.HemisphereLight(0xffffff, 0xbbb6ad, 0.45));
+const d1 = new THREE.DirectionalLight(0xffffff, 1.3); d1.position.set(-2, 3, 4); scene.add(d1);
+const d2 = new THREE.DirectionalLight(0xfff0d0, 2.2); d2.position.set(-4, 2.4, -3); scene.add(d2);
+
+new GLTFLoader().load(file, (gl) => {
+  const g = gl.scene;
+  // same recipe the game applies, so the preview tells the truth about play
+  g.traverse((o) => {
+    if (!o.isMesh) return;
+    o.material.flatShading = true;
+    if (/gold/i.test(o.material.name || '')) {
+      o.material.color.set('#' + goldHex);
+      o.material.metalness = 0.55; o.material.roughness = 0.34;
+      o.material.emissive.set(0xffb020); o.material.emissiveIntensity = 0.3;
+      o.material.envMapIntensity = 3.0;
+    } else {
+      o.material.envMapIntensity = 0.45;
+    }
+    o.material.needsUpdate = true;
+  });
+  // centre the whole thing in a wrapper: the source GLBs carry their own root
+  // transforms (this one sits at x=-57 with scale 100), so measure after add
+  const wrap = new THREE.Group();
+  wrap.add(g);
+  wrap.rotation.y = 0.6;          // rotate BEFORE measuring: rotating after centring
+  scene.add(wrap);                // swings the model back out of frame
+  scene.updateMatrixWorld(true);
+  const box = new THREE.Box3().setFromObject(wrap);
+  const s = box.getSize(new THREE.Vector3()), c = box.getCenter(new THREE.Vector3());
+  const k = 1 / Math.max(s.x, s.y, s.z);
+  // centre the MODEL inside the wrapper, not the wrapper itself: offsetting the
+  // wrapper only lines it up while its rotation is zero, and any later spin
+  // throws the model straight back out of frame
+  g.scale.setScalar(k);
+  g.position.copy(c).multiplyScalar(-k);
+  scene.updateMatrixWorld(true);
+  cam.position.set(1.05, 0.5, 1.45);
+  cam.lookAt(0, 0, 0);
+  window.__g = g; window.__r = r; window.__c = cam; window.__s = scene; window.__w = wrap;
+  r.render(scene, cam);
+  document.title = 'GLB preview ready';
+}, undefined, (e) => { document.title = 'GLB preview FAILED'; console.error(e); });
+
+addEventListener('resize', () => {
+  r.setSize(innerWidth, innerHeight);
+  cam.aspect = innerWidth / innerHeight; cam.updateProjectionMatrix();
+  r.render(scene, cam);
+});
+</script>
