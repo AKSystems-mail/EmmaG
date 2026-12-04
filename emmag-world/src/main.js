@@ -2942,7 +2942,9 @@ function ensureGiant() {
   g.position.set(s.x, groundAt(s.x, s.z), s.z);   // feet on the actual ground, not on y=0
   scene.add(g);
   // the real thing: 4.9k tris scanned stone giant, mossy base, eyes shut till he wakes
-  giant = { g, x: s.x, z: s.z, n: save.giantN || 0, awake: !!save.giant, stone: [] };
+  // he is already awake and green. The door is his work and it waits on the dreams,
+  // not on him: seven things to find is the game, waking him was a second game.
+  giant = { g, x: s.x, z: s.z, n: 3, awake: true, stone: [] };
   new GLTFLoader().load('/models/giant_lotus.glb', (m) => {
     m.scene.traverse((o) => {
       if (!o.isMesh) return;
@@ -2954,7 +2956,7 @@ function ensureGiant() {
     });
     m.scene.scale.setScalar(1.3);   // 7 m scan -> 9.1 m; the group keeps its breathing
     g.add(m.scene);
-    if (giant.awake) giantSkin();
+    giantSkin();
   }, undefined, () => {});
 }
 
@@ -2974,16 +2976,27 @@ const DREAM_LINES = [
   'That one was of you, little one.',
 ];
 const DREAMS = [
-  { model: 'leaf',         name: 'a leaf',      rx: 0,  rz: 1,  col: 0xb9ee8a, need: null },
-  { model: 'woodlog',      name: 'a log',       rx: 1,  rz: 0,  col: 0xd8b27a, need: ['wood', 4] },
-  { model: 'flower_hib',   name: 'a flower',    rx: 1,  rz: 1,  col: 0xff9ecb, need: ['bloom', 3] },
-  { model: 'crystal_rock', name: 'a crystal',   rx: -1, rz: 1,  col: 0xa8e6ff, need: ['spark', 2] },
-  { model: 'rock_flat',    name: 'a flat stone', rx: -1, rz: 0, col: 0xc9d4e6, need: ['stone', 4] },
-  { model: 'twine',        name: 'a knot',      rx: 0,  rz: -1, col: 0xffd76e, need: ['ask'] },
-  { model: 'cache_chest',  name: 'a little box', rx: 0,  rz: 0,  col: 0xffc46b, need: ['hide'] },
+  { name: 'a leaf',       rx: 0,  rz: 1,  col: 0xb9ee8a, need: null },
+  { name: 'a log',        rx: 1,  rz: 0,  col: 0xd8b27a, need: ['wood', 4] },
+  { name: 'a flower',     rx: 1,  rz: 1,  col: 0xff9ecb, need: ['bloom', 3] },
+  { name: 'a crystal',    rx: -1, rz: 1,  col: 0xa8e6ff, need: ['spark', 2] },
+  { name: 'a flat stone', rx: -1, rz: 0,  col: 0xc9d4e6, need: ['stone', 4] },
+  { name: 'a knot',       rx: 0,  rz: -1, col: 0xffd76e, need: ['ask'] },
+  { name: 'a little box', rx: 0,  rz: 0,  col: 0xffc46b, need: ['hide'] },
+];
+// seven silhouettes, so no two relics read alike from across a field
+const RELIC_SHAPES = [
+  () => new THREE.OctahedronGeometry(0.62),
+  () => new THREE.TetrahedronGeometry(0.72),
+  () => new THREE.IcosahedronGeometry(0.6),
+  () => new THREE.DodecahedronGeometry(0.56),
+  () => new THREE.ConeGeometry(0.5, 0.95, 5),
+  () => new THREE.TorusGeometry(0.46, 0.17, 4, 10),
+  () => new THREE.TorusKnotGeometry(0.34, 0.12, 48, 5),
 ];
 const DREAM_SOCKETS = 7;
 let dreamSites = [], ringAt = null, doorMesh = null, bubble = null, doorOpen = false;
+let swirl = [], portalLight = null;
 
 const dreamCarry = () => (save.carry >= 0 && save.carry < DREAM_SOCKETS ? save.carry : -1);
 const dreamsHome = () => new Set(save.placed).size;
@@ -2996,14 +3009,37 @@ function glowBall(col, r = 0.55) {
 
 function ensureDreams() {
   if (dreamSites.length) return;
+  // he belongs to the start, not 300 m out: pick his spot 26 m from the first camp, so
+  // the ring, the camp and the giant are one clearing instead of three destinations
+  if (!GIANT_AT) {
+    // dry and flat is the whole test now: the chunk builder strips trees inside his
+    // clearing anyway, and the old 45 m water rule only pushed him a chunk away
+    const c0 = { x: R / 2, z: R / 2 };   // the spawn: fixed for every save
+    outer: for (const rad of [26, 34, 42, 50]) {
+      for (let i = 0; i < 48; i++) {
+        const a = (i / 48) * Math.PI * 2;
+        const x = c0.x + Math.cos(a) * rad, z = c0.z + Math.sin(a) * rad;
+        if (inWater(x, z, 9) || hillAt(x, z) > 0.08) continue;
+        GIANT_AT = { x, z };
+        break outer;
+      }
+    }
+    if (!GIANT_AT) GIANT_AT = pickGiantSpot();
+  }
   ensureGiant();
   // the ring stands in the open beside the first camp, so the walk home is short
-  const c = camps[0] || { x: save.x, z: save.z };
-  for (let i = 0; i < 24 && !ringAt; i++) {
-    const a = i * 1.7, x = c.x + Math.cos(a) * 16, z = c.z + Math.sin(a) * 16;
-    if (!inWater(x, z, 6)) ringAt = { x, z };
+  const c = { x: R / 2, z: R / 2 };
+  // across from him on the camp side, so he is looking at it: he built it there to
+  // watch, and the last walk is toward him rather than away
+  const ax = giant.x - c.x, az = giant.z - c.z, al = Math.hypot(ax, az) || 1;
+  const towards = { x: ax / al, z: az / al };
+  for (let i = 0; i < 12 && !ringAt; i++) {
+    const a = i * 0.6, ca = Math.cos(a), sa = Math.sin(a);
+    const x = c.x - (towards.x * ca - towards.z * sa) * 14;
+    const z = c.z - (towards.x * sa + towards.z * ca) * 14;
+    if (!inWater(x, z, 7)) ringAt = { x, z };
   }
-  if (!ringAt) ringAt = { x: c.x + 12, z: c.z };
+  if (!ringAt) ringAt = { x: c.x - towards.x * 14, z: c.z - towards.z * 14 };
 
   // seven slabs and seven lights; the door is a standing disc between them
   const ring = new THREE.Group();
@@ -3022,11 +3058,43 @@ function ensureDreams() {
       ring.add(lit);
     }
   }, undefined, () => {});
-  doorMesh = new THREE.Mesh(new THREE.CircleGeometry(2.1, 28),
-    new THREE.MeshBasicMaterial({ color: 0xbfe9ff, transparent: true, opacity: 0, side: THREE.DoubleSide, depthWrite: false }));
-  doorMesh.position.y = 2.2;
-  doorMesh.rotation.y = Math.atan2(c.x - ringAt.x, c.z - ringAt.z);
-  ring.add(doorMesh);
+  // his portal: a low stone circle lying on the ground with a swirl of light inside,
+  // not a standing slab. She steps down into it, which is what a child tries first.
+  const portal = new THREE.Group();
+  portal.position.y = 0.1;
+  const rim = new THREE.Mesh(new THREE.TorusGeometry(2.5, 0.42, 5, 14),
+    new THREE.MeshStandardMaterial({ color: 0xd4c4a8, roughness: 0.9, flatShading: true }));
+  rim.rotation.x = -Math.PI / 2;
+  rim.castShadow = true; rim.receiveShadow = true;
+  portal.add(rim);
+  doorMesh = new THREE.Mesh(new THREE.CircleGeometry(2.35, 30),
+    new THREE.MeshBasicMaterial({ color: 0x9fefff, transparent: true, opacity: 0, side: THREE.DoubleSide,
+      depthWrite: false, blending: THREE.AdditiveBlending }));
+  doorMesh.rotation.x = -Math.PI / 2;
+  doorMesh.position.y = -0.04;
+  portal.add(doorMesh);
+  // three rings of light turning against each other: the whole swirl, no shader
+  swirl = [0.9, 1.5, 2.05].map((rr, k) => {
+    const m = new THREE.Mesh(new THREE.TorusGeometry(rr, 0.05, 3, 26),
+      new THREE.MeshBasicMaterial({ color: k === 1 ? 0xffffff : 0x7ff0ff, transparent: true,
+        opacity: 0.06, blending: THREE.AdditiveBlending, depthWrite: false }));
+    m.rotation.x = -Math.PI / 2;
+    m.position.y = 0.02 + k * 0.03;
+    portal.add(m);
+    return m;
+  });
+  portalLight = new THREE.PointLight(0x7ff0ff, 0, 14);
+  portalLight.position.y = 0.8;
+  portal.add(portalLight);
+  for (let i = 0; i < 4; i++) {
+    const a = i * Math.PI / 2 + 0.45;
+    const cst = new THREE.Mesh(new THREE.OctahedronGeometry(0.26),
+      new THREE.MeshStandardMaterial({ color: 0xb5d23b, emissive: 0x6d8220, emissiveIntensity: 0.5, flatShading: true }));
+    cst.position.set(Math.cos(a) * 2.62, 0.42, Math.sin(a) * 2.62);
+    cst.castShadow = true;
+    portal.add(cst);
+  }
+  ring.add(portal);
   bubble = glowBall(0xffe9a8, 0.4);
   bubble.visible = false;
   scene.add(bubble);
@@ -3035,38 +3103,37 @@ function ensureDreams() {
   // so a walk is a minute and never more. Offsets are fixed, so they never move.
   DREAMS.forEach((d, i) => {
     // the seventh waits beside the giant himself: it is the one that wakes him
-    const s = i === DREAM_SOCKETS - 1 ? { x: giant.x + 7, z: giant.z + 6 }
+    const s = i === DREAM_SOCKETS - 1
+      ? { x: giant.x - towards.z * 8, z: giant.z + towards.x * 8 }
       : spot(d.rx, d.rz);
+    // never inside his clearing: a relic at his feet reads as part of him
+    const gd = Math.hypot(s.x - giant.x, s.z - giant.z);
+    if (gd < 14) { s.x = giant.x + ((s.x - giant.x) / (gd || 1)) * 14; s.z = giant.z + ((s.z - giant.z) / (gd || 1)) * 14; }
     const g = new THREE.Group();
     g.position.set(s.x, groundAt(s.x, s.z), s.z);
-    const ball = glowBall(d.col);
-    ball.position.y = 0.9;
+    const ball = glowBall(d.col, 0.95);
+    ball.position.y = 1.15;
     const beam = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.9, 16, 8, 1, true),
       new THREE.MeshBasicMaterial({ color: d.col, transparent: true, opacity: 0.13, side: THREE.DoubleSide, depthWrite: false, blending: THREE.AdditiveBlending }));
     beam.position.y = 8;
     g.add(ball, beam, new THREE.PointLight(d.col, 1.1, 10));
-    new GLTFLoader().load(`/models/${d.model}.glb`, (m) => {
-      m.scene.traverse((o) => {
-        if (!o.isMesh) return;
-        o.castShadow = true;
-        // the prop keeps its own shape but takes the dream's colour as a glow, so a dark
-        // leaf in a dark field reads as lit rather than as one more rock
-        if (o.material && o.material.emissive) {
-          o.material = o.material.clone();
-          o.material.emissive = new THREE.Color(d.col);
-          o.material.emissiveIntensity = 0.45;
-        }
-      });
-      // one visual size for all seven: seven scans at their own scale look like clutter
-      const h = Math.max(0.2, new THREE.Box3().setFromObject(m.scene).max.y);
-      m.scene.scale.setScalar(2.0 / h);
-      g.add(m.scene);
-    }, undefined, () => {});
+    // a relic is not one of the world's props: a stone plinth with its own shape floating
+    // over it. Nothing else in the world floats or glows, so the eye goes straight here.
+    const base = new THREE.Mesh(new THREE.CylinderGeometry(0.62, 0.82, 0.34, 7),
+      new THREE.MeshStandardMaterial({ color: 0x8e8a80, roughness: 0.95, flatShading: true }));
+    base.position.y = 0.17;
+    base.castShadow = true; base.receiveShadow = true;
+    const core = new THREE.Mesh(RELIC_SHAPES[i](),
+      new THREE.MeshStandardMaterial({ color: d.col, emissive: d.col, emissiveIntensity: 1.3,
+        roughness: 0.3, metalness: 0.1, flatShading: true, toneMapped: false }));
+    core.position.y = 1.15;
+    core.castShadow = true;
+    g.add(base, core);
     scene.add(g);
-    dreamSites[i] = { ...d, i, g, ball, taken: dreamTaken(i) };
+    dreamSites[i] = { ...d, i, g, ball, core, taken: dreamTaken(i) };
     g.visible = !dreamSites[i].taken;
   });
-  doorOpen = dreamsHome() >= DREAM_SOCKETS && !!(giant && giant.awake);
+  doorOpen = dreamsHome() >= DREAM_SOCKETS;
   if (doorOpen) doorMesh.material.opacity = 0.5;
 }
 
@@ -3083,13 +3150,25 @@ function dreamTick(t) {
   for (const s of dreamSites) {
     if (s.i === DREAM_SOCKETS - 1 && !s.taken) s.g.visible = dreamsHome() >= DREAM_SOCKETS - 1;
     if (!s.g.visible) continue;
-    s.g.rotation.y = t * 0.5;
+    if (s.core) {
+      s.core.rotation.y = t * 0.9;
+      s.core.position.y = 1.15 + Math.sin(t * 1.7 + s.i) * 0.08;
+    }
     s.ball.scale.setScalar(1 + Math.sin(t * 2.2 + s.i) * 0.14);
   }
   if (bubble.visible) {
     bubble.position.set(player.position.x, player.position.y + 1.6 + Math.sin(t * 2.4) * 0.08, player.position.z);
     bubble.rotation.y = t * 1.5;
   }
+  // shut: three faint rings slowly turning, so it reads as waiting rather than broken.
+  // open: they speed up and turn against each other, which is the swirl in the reference.
+  for (let k = 0; k < swirl.length; k++) {
+    const m = swirl[k];
+    m.rotation.z = t * (k % 2 ? -1 : 1) * (doorOpen ? 1.1 + k * 0.7 : 0.18);
+    m.material.opacity += ((doorOpen ? 0.55 : 0.06) - m.material.opacity) * 0.05;
+    m.scale.setScalar(1 + Math.sin(t * 1.6 + k) * (doorOpen ? 0.04 : 0.012));
+  }
+  if (portalLight) portalLight.intensity += ((doorOpen ? 2.4 + Math.sin(t * 3.1) * 0.5 : 0) - portalLight.intensity) * 0.06;
   if (doorOpen && doorMesh.material.opacity < 0.5) doorMesh.material.opacity += 0.01;
 }
 
@@ -3129,13 +3208,11 @@ function placeDream() {
   const n = dreamsHome();
   toast(`The ring remembers (${n}/${DREAM_SOCKETS}). The giant murmurs: “${DREAM_LINES[i]}”`);
   if (n < DREAM_SOCKETS) return;
-  if (giant && giant.awake) return;                     // doorCheck opened it
-  toast('Seven dreams are home. Now the giant must wake.');
+  toast('Seven dreams are home. The giant rises to open it.');
 }
 
 function doorCheck() {
   if (doorOpen || dreamsHome() < DREAM_SOCKETS) return;
-  if (!giant || !giant.awake) { logJournal('The ring is full of dreams and still shut. The giant is asleep.'); return; }
   doorOpen = true;
   burst(new THREE.Vector3(ringAt.x, 2, ringAt.z), 0xbfe9ff, 60, 6);
   sfx.restore();
@@ -3144,7 +3221,7 @@ function doorCheck() {
 }
 
 function doorTap() {
-  if (!doorOpen) { toast(giant && giant.awake ? 'The door is shut: seven dreams must come home.' : 'The door is shut: seven dreams, and the giant awake.'); return; }
+  if (!doorOpen) { toast(`The portal is dark: ${dreamsHome()}/7 dreams are home.`); return; }
   openMenu('Beyond the door', [{ label: 'The far side is still being built — keep exploring', fn: () => {} }]);
 }
 
@@ -3153,13 +3230,12 @@ function dreamNext() {
   if (!ringAt) return null;
   if (dreamCarry() >= 0) return { label: 'Carry the dream to the ring', x: ringAt.x, z: ringAt.z, ready: true };
   const s = dreamSites.find((q) => !q.taken);
-  if (!s) return doorOpen ? { label: 'Step through the door', x: ringAt.x, z: ringAt.z, ready: true }
-    : { label: 'Wake the giant', x: giant.x, z: giant.z, ready: false };
+  if (!s) return { label: doorOpen ? 'Step through the portal' : 'The portal waits', x: ringAt.x, z: ringAt.z, ready: doorOpen };
   return { label: `Find the dream of ${s.name}`, x: s.g.position.x, z: s.g.position.z, ready: false };
 }
 
 function giantAsk() {
-  if (giant.awake) { toast('The giant is awake. He nods slowly.'); return; }
+  if (giant.awake) { toast('“Seven dreams, little one. Bring them to my circle.”'); return; }
   const p = makeProblem(Math.min(MAX_LEVEL, 1 + giant.n), {}, Math.random);
   gate = { lm: null, p, misses: 0, giant: true };
   $('#gh').textContent = `The giant stirs — ${giant.n + 1} of 3`;
@@ -3449,8 +3525,6 @@ function objectives() {
     }
   }
   if (cv) out.push({ id: 'cave', label: 'Find a cave', x: cv.x, z: cv.z });
-  const gs = giant || spot(3, -3);
-  if (!save.giant) out.push({ id: 'giant', label: `Find the sleeping giant ${save.giantN || 0}/3`, x: gs.x, z: gs.z });
   const unmet = CAST.find((c) => !save.friends.includes(c.name));
   if (unmet) {
     const s = spot(unmet.rx, unmet.rz);
@@ -7397,12 +7471,14 @@ updateSky();
 pickWeather();
 seedFlies();
 updateObjective();
+// he picks his spot before the first chunk is built, or the trees are already there
+// and the clearing lands on top of them
+ensureDreams();   // needs the camps and the giant to exist first
 refreshChunks(player.position.x, player.position.z, true);
 ensureRegion(Math.floor(player.position.x / R), Math.floor(player.position.z / R));
 // the puzzle hall is parked, not deleted: lab.js stays for the word-tile game
 // when there is a home for it, so nothing constructs it and every lab?. guard
 // below is simply inert
-ensureDreams();   // needs the camps and the giant to exist first
 renderer.setAnimationLoop(tick);
 
 async function startGame(cat) {
