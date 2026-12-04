@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
-"""Recolour the growth rings of the bought log to metallic gold.
+"""Paint one material of a bought GLB metallic gold.
 
-The GLB already ships the rings as their own primitive (material "log rings"),
-so this only rewrites that material's pbr block -- no geometry, no textures.
-Run: python3 gold_rings.py <src.glb> <out.glb>
+The model has to ship the part as its own primitive; this only rewrites that
+material's pbr block -- no geometry, no textures.
+Run: python3 gold_rings.py <src.glb> <out.glb> [material-pattern=ring]
 """
 import json
+import re
 import struct
 import sys
 
@@ -45,13 +46,23 @@ def write(path, js, binchunk):
     open(path, "wb").write(out)
 
 
-def main(src, dst):
+def main(src, dst, pat="ring"):
     js, binchunk = read(src)
-    hit = [m for m in js["materials"] if "ring" in m.get("name", "").lower()]
+    hit = [m for m in js["materials"] if re.search(pat, m.get("name", ""), re.I)]
+    if not hit:
+        # some models share one material between the part you want and the part
+        # you don't (Christopher F's feather greys the quill and the barb edges
+        # alike), so fall back to naming a mesh and give it a material of its own
+        meshes = [m for m in js["meshes"] if re.search(pat, m.get("name", ""), re.I)]
+        assert len(meshes) == 1, [m.get("name") for m in js["materials"]]
+        hit = [{"name": f"gold {pat}.002", "pbrMetallicRoughness": {"baseColorFactor": [1, 1, 1, 1]}}]
+        js["materials"].append(hit[0])
+        for pr in meshes[0]["primitives"]:
+            pr["material"] = len(js["materials"]) - 1
     assert len(hit) == 1, [m.get("name") for m in js["materials"]]
     # the game loader gives any material named *gold* the set recipe, so the
     # rings ride the same path as the leaf's veins instead of a second special case
-    hit[0]["name"] = "gold rings.002"
+    hit[0]["name"] = f"gold {pat}.002"
     pbr = hit[0].setdefault("pbrMetallicRoughness", {})
     pbr["baseColorFactor"] = [*(round(lin(c), 4) for c in GOLD), 1.0]
     pbr["metallicFactor"] = METAL
@@ -59,12 +70,12 @@ def main(src, dst):
     write(dst, js, binchunk)
 
     js2, _ = read(dst)
-    m2 = [m for m in js2["materials"] if "ring" in m.get("name", "").lower()][0]
+    m2 = [m for m in js2["materials"] if "gold" in m.get("name", "").lower()][0]
     p = m2["pbrMetallicRoughness"]
     assert p["metallicFactor"] == METAL and p["roughnessFactor"] == ROUGH, p
     assert abs(p["baseColorFactor"][0] - 0.8787) < 0.02, p["baseColorFactor"]
-    print("rings gold:", p, "| materials:", [m.get("name") for m in js2["materials"]])
+    print("gold:", p, "| materials:", [m.get("name") for m in js2["materials"]])
 
 
 if __name__ == "__main__":
-    main(sys.argv[1], sys.argv[2])
+    main(*sys.argv[1:])

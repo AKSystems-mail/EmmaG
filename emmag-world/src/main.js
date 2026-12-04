@@ -3003,7 +3003,7 @@ let dreamSites = [], ringAt = null, doorMesh = null, bubble = null, doorOpen = f
 // ponytail: gold is faked with metalness + a warm emissive, because the scene
 // has no environment map and true metal would render black. Add a PMREM env if
 // the world ever gets one.
-const RELIC_FILES = ['leaf', 'log'];
+const RELIC_FILES = ['leaf', 'log', 'feather'];
 const relicProto = [];
 const swapRelic = (i) => {
   const proto = relicProto[i], s = dreamSites[i];
@@ -3021,8 +3021,11 @@ const loadRelic = (i, name, h) => loadPack(`/models/relic_${name}.glb`, (gl) => 
     const m = q.mat.clone();
     m.flatShading = true;
     if (/gold/i.test(q.mat.name || '')) {
-      m.color.set(0xf2c14e); m.metalness = 0.55; m.roughness = 0.34;
-      m.emissive.set(0xffb020); m.emissiveIntensity = 0.3;
+      // brighter than the leaf's f2c14e: this log's bark is near-black, and at
+      // 0.3 emissive the rings sank into it as tan. no env map, so the colour
+      // and the self-glow have to carry the metal, not reflections
+      m.color.set(0xffcc4d); m.metalness = 0.6; m.roughness = 0.3;
+      m.emissive.set(0xffa41a); m.emissiveIntensity = 0.8;
     } else {
       // keep the model's own colour -- the log's bark is deliberately darker
       // than the dream palette so the gold rings can contrast; the dream colour
