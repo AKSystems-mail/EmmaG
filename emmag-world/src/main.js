@@ -2942,9 +2942,7 @@ function ensureGiant() {
   g.position.set(s.x, groundAt(s.x, s.z), s.z);   // feet on the actual ground, not on y=0
   scene.add(g);
   // the real thing: 4.9k tris scanned stone giant, mossy base, eyes shut till he wakes
-  // he is already awake and green. The door is his work and it waits on the dreams,
-  // not on him: seven things to find is the game, waking him was a second game.
-  giant = { g, x: s.x, z: s.z, n: 3, awake: true, stone: [] };
+  giant = { g, x: s.x, z: s.z, n: save.giantN || 0, awake: !!save.giant, stone: [] };
   new GLTFLoader().load('/models/giant_lotus.glb', (m) => {
     m.scene.traverse((o) => {
       if (!o.isMesh) return;
@@ -3015,7 +3013,7 @@ function ensureDreams() {
     // dry and flat is the whole test now: the chunk builder strips trees inside his
     // clearing anyway, and the old 45 m water rule only pushed him a chunk away
     const c0 = { x: R / 2, z: R / 2 };   // the spawn: fixed for every save
-    outer: for (const rad of [26, 34, 42, 50]) {
+    outer: for (const rad of [30, 38, 46, 54]) {
       for (let i = 0; i < 48; i++) {
         const a = (i / 48) * Math.PI * 2;
         const x = c0.x + Math.cos(a) * rad, z = c0.z + Math.sin(a) * rad;
@@ -3035,11 +3033,14 @@ function ensureDreams() {
   const towards = { x: ax / al, z: az / al };
   for (let i = 0; i < 12 && !ringAt; i++) {
     const a = i * 0.6, ca = Math.cos(a), sa = Math.sin(a);
-    const x = c.x - (towards.x * ca - towards.z * sa) * 14;
-    const z = c.z - (towards.x * sa + towards.z * ca) * 14;
+    const x = c.x - (towards.x * ca - towards.z * sa) * 20;
+    const z = c.z - (towards.x * sa + towards.z * ca) * 20;
     if (!inWater(x, z, 7)) ringAt = { x, z };
   }
-  if (!ringAt) ringAt = { x: c.x - towards.x * 14, z: c.z - towards.z * 14 };
+  if (!ringAt) ringAt = { x: c.x - towards.x * 20, z: c.z - towards.z * 20 };
+  // he is turned to look at it: a giant facing the trees is just a big rock
+  // turned to look at the ring: the glb faces +Z, so this aims it straight at the portal
+  if (giant) giant.g.rotation.y = Math.atan2(ringAt.x - giant.x, ringAt.z - giant.z);
 
   // seven slabs and seven lights; the door is a standing disc between them
   const ring = new THREE.Group();
@@ -3133,7 +3134,7 @@ function ensureDreams() {
     dreamSites[i] = { ...d, i, g, ball, core, taken: dreamTaken(i) };
     g.visible = !dreamSites[i].taken;
   });
-  doorOpen = dreamsHome() >= DREAM_SOCKETS;
+  doorOpen = dreamsHome() >= DREAM_SOCKETS && !!(giant && giant.awake);
   if (doorOpen) doorMesh.material.opacity = 0.5;
 }
 
@@ -3146,6 +3147,8 @@ function dreamGlow() {
 }
 
 function dreamTick(t) {
+  // any path that fills the ring or wakes him ends here, so the door cannot stay stale
+  if (!doorOpen && dreamsHome() >= DREAM_SOCKETS && giant && giant.awake) doorCheck();
   if (!dreamSites.length) return;
   for (const s of dreamSites) {
     if (s.i === DREAM_SOCKETS - 1 && !s.taken) s.g.visible = dreamsHome() >= DREAM_SOCKETS - 1;
@@ -3208,11 +3211,13 @@ function placeDream() {
   const n = dreamsHome();
   toast(`The ring remembers (${n}/${DREAM_SOCKETS}). The giant murmurs: “${DREAM_LINES[i]}”`);
   if (n < DREAM_SOCKETS) return;
-  toast('Seven dreams are home. The giant rises to open it.');
+  if (giant && giant.awake) return;                     // doorCheck opened it
+  toast('Seven dreams are home. Now the giant must wake.');
 }
 
 function doorCheck() {
   if (doorOpen || dreamsHome() < DREAM_SOCKETS) return;
+  if (!giant || !giant.awake) { logJournal('The ring is full of dreams and still shut. The giant is asleep.'); return; }
   doorOpen = true;
   burst(new THREE.Vector3(ringAt.x, 2, ringAt.z), 0xbfe9ff, 60, 6);
   sfx.restore();
@@ -3221,7 +3226,7 @@ function doorCheck() {
 }
 
 function doorTap() {
-  if (!doorOpen) { toast(`The portal is dark: ${dreamsHome()}/7 dreams are home.`); return; }
+  if (!doorOpen) { toast(giant && giant.awake ? `The portal is dark: ${dreamsHome()}/7 dreams are home.` : `The portal sleeps while he sleeps.`); return; }
   openMenu('Beyond the door', [{ label: 'The far side is still being built — keep exploring', fn: () => {} }]);
 }
 
@@ -3235,7 +3240,7 @@ function dreamNext() {
 }
 
 function giantAsk() {
-  if (giant.awake) { toast('“Seven dreams, little one. Bring them to my circle.”'); return; }
+  if (giant.awake) { toast('“Seven dreams, little one. My circle takes them.”'); return; }
   const p = makeProblem(Math.min(MAX_LEVEL, 1 + giant.n), {}, Math.random);
   gate = { lm: null, p, misses: 0, giant: true };
   $('#gh').textContent = `The giant stirs — ${giant.n + 1} of 3`;
@@ -3525,6 +3530,10 @@ function objectives() {
     }
   }
   if (cv) out.push({ id: 'cave', label: 'Find a cave', x: cv.x, z: cv.z });
+  // his three questions are the main line; the dreams are the thing she can pick
+  // instead, so this sits above them on the list
+  const gs = giant || spot(3, -3);
+  if (!save.giant) out.push({ id: 'giant', label: `Find the sleeping giant ${save.giantN || 0}/3`, x: gs.x, z: gs.z });
   const unmet = CAST.find((c) => !save.friends.includes(c.name));
   if (unmet) {
     const s = spot(unmet.rx, unmet.rz);
@@ -3535,9 +3544,13 @@ function objectives() {
   // list: parked behind "walk to a stone" it stopped reading as the next goal
   if (ready) out.unshift({ id: 'ask', label: `${ready.name} has a gift for you`,
     x: ready.g.position.x, z: ready.g.position.z });
-  // the giant's dreams outrank everything else on the map: one pin, one destination
+  // the dreams are optional while he is asleep: they sit at the bottom of the list and
+  // she can switch to them. Once he is awake they are the only thing left, so they lead.
   const dn = dreamNext();
-  if (dn) out.unshift({ id: 'dream', label: dn.label, x: dn.x, z: dn.z, ready: dn.ready });
+  if (dn) {
+    const pin = { id: 'dream', label: dn.label, x: dn.x, z: dn.z, ready: dn.ready };
+    if (giant && giant.awake) out.unshift(pin); else out.push(pin);
+  }
   if (!out.length) {
     const a = vnoise(px / 260, pz / 260, save.seed + 55) * Math.PI * 2;
     out.push({ id: 'rove', label: 'Explore', x: px + Math.cos(a) * 220, z: pz + Math.sin(a) * 220 });
@@ -3557,9 +3570,7 @@ function updateObjective() {
   // a gift she can collect right now outranks whatever she was walking to. The goal
   // id is sticky, and the gift sat last in the list, so the last errands of a chain
   // never showed up as the goal -- the Switch button was the only way to find them
-  // the giant's dreams are the thing to do: they hold the goal unless she switches
-  if (objList.some((o) => o.id === 'dream')) objId = 'dream';
-  else if (objList[0].id === 'ask') objId = 'ask';
+  if (objList[0].id === 'ask') objId = 'ask';
   else if (!objId || !objList.some((o) => o.id === objId)) objId = objList[0].id;
   const o = objList.find((q) => q.id === objId) || objList[0];
   const d = Math.round(Math.hypot(o.x - player.position.x, o.z - player.position.z));
