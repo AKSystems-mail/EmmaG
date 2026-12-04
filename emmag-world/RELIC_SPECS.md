@@ -31,6 +31,8 @@ grain.
 - Low-poly toy look, same family as the rest of the world: chunky, faceted,
   slightly handmade. Never ornate.
 
+**Gold has to survive the spin.** A detail on one flat face (an end cap, a rim) disappears from most angles while the relic turns. Put at least one piece of gold that wraps the body — a band, a ring, a collar — so every arc of the spin shows metal.
+
 ## Palette (already in the game — do not invent new colours)
 
 | relic | hex | name |
