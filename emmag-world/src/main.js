@@ -3151,10 +3151,6 @@ function ensureDreams() {
       s.position.set(Math.cos(a) * 4.2, 0, Math.sin(a) * 4.2);
       s.scale.setScalar(1.6); s.rotation.y = a;
       ring.add(s);
-      const lit = glowBall(0xffe9a8, 0.5);
-      lit.position.set(Math.cos(a) * 4.2, 0.8, Math.sin(a) * 4.2);
-      lit.material.opacity = save.placed.includes(i) ? 0.9 : 0.06;
-      ring.add(lit);
     }
   }, undefined, () => {});
   // his portal: a low stone circle lying on the ground with a swirl of light inside,
@@ -3223,12 +3219,10 @@ function ensureDreams() {
     if (gd < 14) { s.x = giant.x + ((s.x - giant.x) / (gd || 1)) * 14; s.z = giant.z + ((s.z - giant.z) / (gd || 1)) * 14; }
     const g = new THREE.Group();
     g.position.set(s.x, groundAt(s.x, s.z), s.z);
-    const ball = glowBall(d.col, 0.95);
-    ball.position.y = 1.15;
     const beam = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.9, 16, 8, 1, true),
       new THREE.MeshBasicMaterial({ color: d.col, transparent: true, opacity: 0.13, side: THREE.DoubleSide, depthWrite: false, blending: THREE.AdditiveBlending }));
     beam.position.y = 8;
-    g.add(ball, beam, new THREE.PointLight(d.col, 1.1, 10));
+    g.add(beam, new THREE.PointLight(d.col, 1.1, 10));
     // a relic is not one of the world's props: a stone plinth with its own shape floating
     // over it. Nothing else in the world floats or glows, so the eye goes straight here.
     const base = new THREE.Mesh(new THREE.CylinderGeometry(0.62, 0.82, 0.34, 7),
@@ -3242,7 +3236,7 @@ function ensureDreams() {
     core.castShadow = true;
     g.add(base, core);
     scene.add(g);
-    dreamSites[i] = { ...d, i, g, ball, core, taken: dreamTaken(i) };
+    dreamSites[i] = { ...d, i, g, core, taken: dreamTaken(i) };
     swapRelic(i);   // the model may have landed before the ring did
     g.visible = !dreamSites[i].taken;
   });
@@ -3278,7 +3272,6 @@ function dreamNextIdx() {
 
 function dreamGlow() {
   const n = dreamsHome();
-  for (const s of dreamSites) s.ball.material.opacity = dreamTaken(s.i) ? 0.02 : 0.26;
   if (!giant) return;
   // he brightens a step per dream home: the same skin change that waking him uses
   for (const mm of giant.stone) { mm.color.set(GIANT_GREEN); mm.emissive.set(GIANT_GREEN); mm.emissiveIntensity = Math.min(0.9, 0.10 + n * 0.11); }
@@ -3298,7 +3291,6 @@ function dreamTick(t) {
       s.core.rotation.y = t * 0.9;
       s.core.position.y = 1.15 + Math.sin(t * 1.7 + s.i) * 0.08;
     }
-    s.ball.scale.setScalar(1 + Math.sin(t * 2.2 + s.i) * 0.14);
   }
   // slower than the ones in the field: these are settled, the field ones are waiting
   for (const i of save.placed) if (!placedViews[i]) showPlaced(i);
