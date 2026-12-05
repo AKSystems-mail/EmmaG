@@ -3019,6 +3019,10 @@ const swapRelic = (i) => {
   s.core = g;
   s.g.add(g);
   relicProto[i] = null;               // once only, so a reload cannot stack two
+  // the ring may already be holding this dream's placeholder shape: it mounted on the
+  // first frame, long before the .glb came down the wire. drop it and let showPlaced()
+  // clone the real thing, or the ring is stuck showing the primitives forever
+  if (placedViews[i]) { ringGrp.remove(placedViews[i]); placedViews[i] = null; showPlaced(i); }
 };
 const loadRelic = (i, name, h) => loadPack(`/models/relic_${name}.glb`, (gl) => {
   const d = DREAMS[i], g = new THREE.Group();
