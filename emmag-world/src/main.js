@@ -7214,7 +7214,13 @@ function tick() {
     fluffy.rotation.y = player.rotation.y;
   }
   const fMoved = fWas.distanceTo(fluffy.position);
-  const fy = player.rotation.y - fluffy.rotation.y;
+  // she faces the way her feet are going, not the way Emma faces. Chasing Emma round the
+  // pond the two differ -- her body pointing at Emma while she trots along the bank -- so
+  // the paws she dropped were drawn across her own trail and looked pasted on sideways
+  const fdx = fluffy.position.x - fWas.x, fdz = fluffy.position.z - fWas.z;
+  const yawWant = Math.hypot(fdx, fdz) > 1e-3 && fMoved > 0.01
+    ? Math.atan2(fdx, fdz) : player.rotation.y;
+  const fy = yawWant - fluffy.rotation.y;
   fluffy.rotation.y += (((fy + Math.PI * 3) % (Math.PI * 2)) - Math.PI) * Math.min(1, dt * 7);
   // Fluffy leaves paws too -- but not on stone or the dock (groundAt is the terrain
   // under them), not in the boat, and not when she *is* Fluffy: that trail is Emma's

@@ -22,7 +22,7 @@ COLORS = {
     # the dream colour for this relic is #d8b27a, but that cut-wood tone left
     # the gold rings with nothing to contrast against -- bark is pulled to a
     # dark oak and the palette colour survives as the light on its facets
-    BARK: (0.420, 0.290, 0.188),    # #6b4a30, dark oak bark
+    BARK: (0.336, 0.226, 0.141),    # #563a24, dark oak bark, a step darker than #6b4a30
     GOLD: (0.949, 0.757, 0.306),    # #f2c14e
 }
 # metalness 1.0 needs an environment map to reflect and the game has none, so it

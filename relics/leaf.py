@@ -16,7 +16,8 @@ import struct
 
 GREEN, GOLD = 0, 1
 COLORS = {
-    GREEN: (0.725, 0.933, 0.541),   # #b9ee8a, the dream colour for this relic
+    GREEN: (0.627, 0.847, 0.459),   # #a0d875: the dream green #b9ee8a sat one step darker,
+                                    # where the gold still reads against it
     GOLD: (0.949, 0.757, 0.306),    # #f2c14e: brighter than #d9a83c, which read as bronze
 }
 # metalness 1.0 needs an environment map to reflect; the game has none, so it
