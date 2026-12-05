@@ -2995,7 +2995,7 @@ const RELIC_SHAPES = [
   () => new THREE.TorusKnotGeometry(0.34, 0.12, 48, 5),
 ];
 const DREAM_SOCKETS = 7;
-let dreamSites = [], ringAt = null, doorMesh = null, bubble = null, doorOpen = false;
+let dreamSites = [], ringAt = null, ringGrp = null, doorMesh = null, bubble = null, doorOpen = false;
 
 // Real relic models, made in relics/*.py. Two materials each — the dream colour
 // and a gold detail — so they cannot be merged into one geometry like the world
@@ -3116,6 +3116,10 @@ function ensureDreams() {
   // seven slabs and seven lights; the door is a standing disc between them
   const ring = new THREE.Group();
   ring.position.set(ringAt.x, groundAt(ringAt.x, ringAt.z), ringAt.z);
+  ringGrp = ring;
+  // the stone circle is not a landmark she can see from the start: it only turns up
+  // once there is a dream in her hands to put in it
+  ring.visible = save.carry >= 0 || save.placed.length > 0;
   scene.add(ring);
   new GLTFLoader().load('/models/rock_flat.glb', (m) => {
     for (let i = 0; i < DREAM_SOCKETS; i++) {
@@ -3222,6 +3226,16 @@ function ensureDreams() {
   if (doorOpen) doorMesh.material.opacity = 0.5;
 }
 
+function dreamNextIdx() {
+  // nothing to collect until he is awake: his questions are the way in
+  if (!giant || !giant.awake) return -1;
+  // and nothing new turns up while she is carrying one: the chain moves when she
+  // puts the dream down, not when she picks it up
+  if (dreamCarry() >= 0) return -1;
+  const s = dreamSites.find((q) => !q.taken);
+  return s ? s.i : -1;
+}
+
 function dreamGlow() {
   const n = dreamsHome();
   for (const s of dreamSites) s.ball.material.opacity = dreamTaken(s.i) ? 0.02 : 0.26;
@@ -3234,8 +3248,11 @@ function dreamTick(t) {
   // any path that fills the ring or wakes him ends here, so the door cannot stay stale
   if (!doorOpen && dreamsHome() >= DREAM_SOCKETS && giant && giant.awake) doorCheck();
   if (!dreamSites.length) return;
+  // one dream at a time: only the next one in the chain exists, so the world never
+  // shows her a relic she cannot carry yet
+  const nx = dreamNextIdx();
   for (const s of dreamSites) {
-    if (s.i === DREAM_SOCKETS - 1 && !s.taken) s.g.visible = dreamsHome() >= DREAM_SOCKETS - 1;
+    s.g.visible = !s.taken && s.i === nx;
     if (!s.g.visible) continue;
     if (s.core) {
       s.core.rotation.y = t * 0.9;
@@ -3265,11 +3282,15 @@ function liftDream(s) {
   bubble.visible = true;
   burst(s.g.position.clone().setY(1.2), s.col, 26, 3.4);
   sfx.chime();
-  toast(`A dream of the giant. Carry it to his ring.`);
+  if (ringGrp) ringGrp.visible = true;
+  toast(`A dream of the giant. Carry it to the Dream Ring.`);
   hud(); updateObjective();
 }
 
 function takeDream(s) {
+  // one pair of hands. Taking a second used to overwrite save.carry and lose the first
+  // one for good -- in the world and out of the ring
+  if (dreamCarry() >= 0) { toast('One dream at a time. Take that one to the Dream Ring.'); return; }
   if (s.need) {
     const [what, n] = s.need;
     if (what === 'hide') {
@@ -3317,7 +3338,7 @@ function doorTap() {
 // what the HUD and the map pin should point at: the one in her hands, else the next
 function dreamNext() {
   if (!ringAt) return null;
-  if (dreamCarry() >= 0) return { label: 'Carry the dream to the ring', x: ringAt.x, z: ringAt.z, ready: true };
+  if (dreamCarry() >= 0) return { label: 'Take the dream to the Dream Ring', x: ringAt.x, z: ringAt.z, ready: true };
   const s = dreamSites.find((q) => !q.taken);
   if (!s) return { label: doorOpen ? 'Step through the portal' : 'The portal waits', x: ringAt.x, z: ringAt.z, ready: doorOpen };
   return { label: `Find the dream of ${s.name}`, x: s.g.position.x, z: s.g.position.z, ready: false };
@@ -3775,6 +3796,8 @@ function answer(v, btn) {
           logJournal('I woke the giant. He was very tired.');
           burst(new THREE.Vector3(giant.x, 5, giant.z), 0x9fe6b8, 60, 9);
           toast('The giant wakes. The ground remembers it 🌿');
+          // the one thing he says before the dreams start turning up
+          setTimeout(() => toast('“Seven dreams I lost, little one. Carry them to the Dream Ring.”'), 3400);
           sfx.restore();
         } else {
           save.giantN = giant.n; persist();
