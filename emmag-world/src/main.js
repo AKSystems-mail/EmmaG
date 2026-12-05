@@ -3066,6 +3066,7 @@ const loadRelic = (i, name, h) => loadPack(`/models/relic_${name}.glb`, (gl) => 
 // still under Emma's 2.03 and keeps the plinth from looking like a shelf
 DREAMS.forEach((d, i) => { if (RELIC_FILES[i]) loadRelic(i, RELIC_FILES[i], 1.6); });
 let swirl = [], portalLight = null;
+const placedViews = [];   // the models standing in the ring, one per dream home
 
 const dreamCarry = () => (save.carry >= 0 && save.carry < DREAM_SOCKETS ? save.carry : -1);
 const dreamsHome = () => new Set(save.placed).size;
@@ -3177,23 +3178,24 @@ function ensureDreams() {
 
   // the six sit in the starting region and the one beside it, not across the world,
   // so a walk is a minute and never more. Offsets are fixed, so they never move.
+  // One dream per direction, 172 m out to 342 m: far enough that fetching one is an
+  // expedition and the plinth is a landmark on the skyline, near enough to walk in a
+  // sitting. Fixed bearings, so the map of the quest is the same every save.
+  const DREAM_NEAR = 172, DREAM_FAR = 342;
   DREAMS.forEach((d, i) => {
-    // the seventh waits beside the giant himself: it is the one that wakes him
-    const s = i === DREAM_SOCKETS - 1
-      ? { x: giant.x - towards.z * 8, z: giant.z + towards.x * 8 }
-      : spot(d.rx, d.rz);
-    // spot() is also where the world's sleeping stones are placed, so a relic
-    // dropped on that exact point floats inside a grey 1.15 stone and vanishes.
-    // Nudge it clear -- 9u reads as "next to the stone", not "inside" it.
-    if (i !== DREAM_SOCKETS - 1) {
-      const a = (d.rx * 1.7 + d.rz * 2.3) % (Math.PI * 2);
-      const detour = [[9, 0], [-9, 0], [0, 9], [0, -9], [7, 7], [-7, -7]];
-      for (const [ox, oz] of detour) {
-        const tx = s.x + Math.cos(a) * ox - Math.sin(a) * oz;
-        const tz = s.z + Math.sin(a) * ox + Math.cos(a) * oz;
-        if (!inWater(tx, tz, 3)) { s.x = tx; s.z = tz; break; }
-      }
+    const bear = (i / DREAM_SOCKETS) * Math.PI * 2 + 0.42;
+    let rad = DREAM_NEAR + (DREAM_FAR - DREAM_NEAR) * (i / (DREAM_SOCKETS - 1));
+    let ang = bear, x = 0, z = 0;
+    // dry ground and off the steep hillsides: walk the radius out and swing the
+    // bearing until the spot is somewhere she can actually stand
+    for (let k = 0; k < 80; k++) {
+      ang = bear + (k % 2 ? 1 : -1) * 0.085 * k;
+      rad = DREAM_NEAR + (DREAM_FAR - DREAM_NEAR) * (i / (DREAM_SOCKETS - 1)) + Math.floor(k / 2) * 7;
+      x = ringAt.x + Math.cos(ang) * rad;
+      z = ringAt.z + Math.sin(ang) * rad;
+      if (!inWater(x, z, 8) && hillAt(x, z) < 0.3) break;
     }
+    const s = { x, z };
     // never inside his clearing: a relic at his feet reads as part of him
     const gd = Math.hypot(s.x - giant.x, s.z - giant.z);
     if (gd < 14) { s.x = giant.x + ((s.x - giant.x) / (gd || 1)) * 14; s.z = giant.z + ((s.z - giant.z) / (gd || 1)) * 14; }
@@ -3224,6 +3226,22 @@ function ensureDreams() {
   });
   doorOpen = dreamsHome() >= DREAM_SOCKETS && !!(giant && giant.awake);
   if (doorOpen) doorMesh.material.opacity = 0.5;
+}
+
+// a placed dream does not just light a lamp: it floats on its slab and turns, so the
+// ring fills up visibly as she works and she can see how far along she is
+function showPlaced(i) {
+  const s = dreamSites[i];
+  if (!s || !s.core || !ringGrp || placedViews[i]) return;
+  const g = s.core.clone(true);
+  const a = (i / DREAM_SOCKETS) * Math.PI * 2;
+  // a field relic is fitted to 1.6 u -- Emma is 2.03 -- which is right on a lit plinth
+  // but reads as a birdbath ornament next to a 1 m slab, so the ring shows them smaller
+  const k = 0.62;
+  g.scale.setScalar(k);
+  g.position.set(Math.cos(a) * 4.2, 1.15, Math.sin(a) * 4.2);
+  ringGrp.add(g);
+  placedViews[i] = g;
 }
 
 function dreamNextIdx() {
@@ -3259,6 +3277,13 @@ function dreamTick(t) {
       s.core.position.y = 1.15 + Math.sin(t * 1.7 + s.i) * 0.08;
     }
     s.ball.scale.setScalar(1 + Math.sin(t * 2.2 + s.i) * 0.14);
+  }
+  // slower than the ones in the field: these are settled, the field ones are waiting
+  for (const i of save.placed) if (!placedViews[i]) showPlaced(i);
+  for (const g of placedViews) {
+    if (!g) continue;
+    g.rotation.y = t * 0.28 + g.position.x;
+    g.position.y = 1.15 + Math.sin(t * 1.3 + g.position.z) * 0.05;
   }
   if (bubble.visible) {
     bubble.position.set(player.position.x, player.position.y + 1.6 + Math.sin(t * 2.4) * 0.08, player.position.z);
@@ -4006,10 +4031,12 @@ function updateNear() {
   // be standing on, because that is the thing the task is about
   if (ringAt) {
     const dr = Math.hypot(ringAt.x - px, ringAt.z - pz);
-    if (dr < 5) { bd = Math.min(bd, dr); best = { kind: 'ring' }; }
+    if (dr < 5 && ringGrp && ringGrp.visible) { bd = Math.min(bd, dr); best = { kind: 'ring' }; }
   }
   for (const s of dreamSites) {
-    if (s.taken) continue;
+    // hidden means hidden: standing on the spot of a dream that has not appeared yet
+    // must not offer TAKE IT
+    if (s.taken || !s.g.visible) continue;
     const dd = Math.hypot(s.g.position.x - px, s.g.position.z - pz);
     if (dd < 3.6) { bd = Math.min(bd, dd); best = { kind: 'dream', d: s }; }
   }
