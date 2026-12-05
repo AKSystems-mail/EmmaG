@@ -978,6 +978,7 @@ const col = new THREE.Color();
 // He is a landmark, not more scenery: flat dry ground, well off the trail, clear of
 // every pond, stream and cave mouth — and nothing scattered inside the ring round him.
 const GIANT_CLEAR = 18;    // metres kept clear of everything taller than a flower
+const RING_CLEAR = 24;     // the same, around his ring: open ground, nothing to hide behind
 const GIANT_BIG = new Set(['tree', 'rock', 'bush', 'crystal']);   // flowers, tufts, grass, mush stay
 const GIANT_R = 3.4;       // his collision circle
 let GIANT_AT = null;
@@ -1059,10 +1060,13 @@ function genChunk(cx, cz) {
     add('snow', 4 + Math.floor(rnd() * 4), 0.7, 1.6);
     if (rnd() < 0.14) add('snowman', 1, 0.95, 1.1);   // about one every seven chunks
   }
-  // only the big stuff keeps out: the focus is him, not a mown ring
-  const gs = giantAt();
+  // only the big stuff keeps out: the focus is him, not a mown ring. Same rule at the
+  // ring -- a tree inside the circle hides the thing every walk in the game ends at
+  const gs = giantAt(), rs = ringAt;
+  const big = (n) => GIANT_BIG.has(n.type);
   return { cx, cz, nodes: nodes.filter((n) =>
-    !GIANT_BIG.has(n.type) || Math.hypot(n.x - gs.x, n.z - gs.z) >= GIANT_CLEAR) };
+    !big(n) || (Math.hypot(n.x - gs.x, n.z - gs.z) >= GIANT_CLEAR &&
+                (!rs || Math.hypot(n.x - rs.x, n.z - rs.z) >= RING_CLEAR))) };
 }
 
 function rebuild() {
