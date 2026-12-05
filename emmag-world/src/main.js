@@ -3118,9 +3118,23 @@ function ensureDreams() {
     if (!inWater(x, z, 7)) ringAt = { x, z };
   }
   if (!ringAt) ringAt = { x: c.x - towards.x * 20, z: c.z - towards.z * 20 };
-  // he is turned to look at it: a giant facing the trees is just a big rock
-  // turned to look at the ring: the glb faces +Z, so this aims it straight at the portal
-  if (giant) giant.g.rotation.y = Math.atan2(ringAt.x - giant.x, ringAt.z - giant.z);
+  // his head sits 0.8 m off his body centre -- the scan is a seated lean, and the
+  // plumb line from his head lands a step to his left. a ring on his feet axis reads
+  // off-centre in his face, so slide it onto his head line instead
+  const HEAD_LEAN = 0.8;
+  ringAt.x += -towards.z * HEAD_LEAN;
+  ringAt.z += towards.x * HEAD_LEAN;
+  // turned to look at it. the bearing is taken from his head, not his feet: the scan
+  // leans 0.8 m to one side, so a yaw off the body centre aims the back of his skull at
+  // the portal. two passes let the offset settle against the facing it produces
+  if (giant) {
+    let aim = Math.atan2(ringAt.x - giant.x, ringAt.z - giant.z);
+    for (let i = 0; i < 2; i++) {
+      const fx = Math.sin(aim), fz = Math.cos(aim);
+      aim = Math.atan2(ringAt.x - (giant.x + fz * HEAD_LEAN), ringAt.z - (giant.z - fx * HEAD_LEAN));
+    }
+    giant.g.rotation.y = aim;
+  }
 
   // seven slabs and seven lights; the door is a standing disc between them
   const ring = new THREE.Group();
