@@ -5710,8 +5710,10 @@ function ensureIsle() {
   return isle;
 }
 
-function enterIsle(from, at0) {
-  if (inIsle) return;
+let isleFade = false;                       // the 300 ms fade out-counts as "already going"
+function enterIsle(from, at0, keepOn = true) {
+  if (inIsle || isleFade) return;
+  isleFade = true;
   ensureIsle();
   isleReturn = from || { x: player.position.x, z: player.position.z, ry: player.rotation.y };
   $('#fade').classList.add('on');
@@ -5727,20 +5729,22 @@ function enterIsle(from, at0) {
     player.position.set(at ? at.x : h.x, isle.ground(at ? at.x : h.x, at ? at.z : h.z - 3), at ? at.z : h.z - 3);
     player.rotation.y = at ? at.ry : Math.PI;
     bridgeY = player.position.y;
-    fluffy.position.set(h.x + 1.2, bridgeY, h.z - 2);
+    fluffy.position.set(player.position.x + 1.2, bridgeY, player.position.z + 1);
     camYaw = player.rotation.y + Math.PI; camNear = 9.6;
     save.isle.at = [player.position.x, player.position.z, player.rotation.y];
-    save.isle.on = true;
+    save.isle.on = keepOn;
     persist();
     sfx.setTheme('isle');
     $('#fade').classList.remove('on');
+    isleFade = false;
     toast('The island he built while he slept');
     updateObjective();
   }, 300);
 }
 
 function leaveIsle() {
-  if (!inIsle) return;
+  if (!inIsle || isleFade) return;
+  isleFade = true;
   $('#fade').classList.add('on');
   sfx.portal(true);
   setTimeout(() => {
@@ -5760,6 +5764,7 @@ function leaveIsle() {
     persist(); hud(); updateObjective();
     sfx.setTheme('meadow');
     $('#fade').classList.remove('on');
+    isleFade = false;
     toast('Back in the meadow 🌿');
     sfx.chime();
   }, 300);
@@ -7814,7 +7819,7 @@ ensureDreams();   // needs the camps and the giant to exist first
 // long walk for a debug run
 if (ISLE_FLAG) {
   save.placed = [0, 1, 2, 3, 4, 5, 6]; doorOpen = true;
-  setTimeout(() => enterIsle({ x: 45, z: 71, ry: 0 }), 500);
+  setTimeout(() => enterIsle({ x: 45, z: 71, ry: 0 }, save.isle.at, false), 500);   // flag only, not saved
 }
 // a reload or a slept tablet comes back to the island, where she was, not to the meadow
 else if (save.isle.on) setTimeout(() => enterIsle({ x: 45, z: 71, ry: 0 }, save.isle.at), 500);

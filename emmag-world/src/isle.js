@@ -291,6 +291,7 @@ export function makeIsle(seed = 1, edits = {}) {
   const meshes = [];
   const dummy = new THREE.Object3D();
   const c = new THREE.Color();
+  const NIGHT_TINT = new THREE.Color(0x2a3f6b);   // hoisted: setNight runs every frame
 
   const FACE = [
     { n: [0, 1, 0], v: [[0, 1, 0], [1, 1, 0], [1, 1, 1], [0, 1, 1]], s: 1.0 },      // top
@@ -396,7 +397,7 @@ export function makeIsle(seed = 1, edits = {}) {
       // the island has no sun of its own: it borrows the overworld's mood, lifted so
       // that night is moonlit blue rather than black, because she builds at 8pm
       const l = 0.3 + 0.7 * day;
-      scene.background.copy(skyCol).lerp(new THREE.Color(0x2a3f6b), (1 - day) * 0.45);
+      scene.background.copy(skyCol).lerp(NIGHT_TINT, (1 - day) * 0.45);
       scene.fog.color.copy(scene.background);
       scene.fog.far = 150;
       hemiI.intensity = 0.42 + day * 0.5 + (1 - day) * 0.13;
