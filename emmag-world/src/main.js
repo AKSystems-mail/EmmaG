@@ -5715,6 +5715,7 @@ function enterIsle(from) {
     inIsle = true;
     $('#camp').hidden = true;
     $('#map').hidden = true;                 // the meadow's map would be a lie out here
+    resEl.style.display = 'none';            // wood and spark are meadow counters; nothing here spends them
     isle.scene.add(player, fluffy);
     const h = isle.hub;
     player.position.set(h.x, isle.ground(h.x, h.z), h.z - 3);
@@ -5739,6 +5740,7 @@ function leaveIsle() {
     inIsle = false;
     $('#camp').hidden = false;
     $('#map').hidden = false;
+    resEl.style.display = '';
     const r = isleReturn || { x: 45, z: 71, ry: 0 };
     player.position.set(r.x, 0, r.z);
     player.rotation.y = r.ry ?? 0;
