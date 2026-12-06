@@ -3,6 +3,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { clone as skClone } from 'three/addons/utils/SkeletonUtils.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { makeProblem, stepLevel, MAX_LEVEL } from './math.js';
+import { makeIsle, B as ISLE_B, NAME as ISLE_NAME } from './isle.js';
 import { Sound } from './audio.js';
 // lab.js is parked (see the boot comment): nothing constructs it, so nothing imports it
 
@@ -54,7 +55,10 @@ save.garden ||= []; save.gifts ||= 0; save.names ||= {}; save.postcards ||= [];
 save.caves ||= []; save.treasure ||= []; save.caches ||= []; save.lit ||= [];
   save.mathLvl ||= 0; save.mStreak ||= 0; save.mMiss ||= 0; save.quests ||= {}; save.giant ||= false; save.giantN ||= 0; save.decor ||= [];
 save.crossed ||= 0; save.bestSkip ||= 0; save.boat ||= false; save.skates ||= 0; save.catUnlock ||= 0;
-save.placed ||= []; save.carry ||= -1;   // dreams carried home (the giant's door), and the one in her hands
+save.placed ||= []; save.carry ||= -1;
+// the island: its edits are a sparse diff of a seeded world, so an untouched island
+// costs nothing and a heavily built one costs ~12 bytes a block
+save.isle ||= { edits: {}, held: ISLE_B.plank, mode: 0, on: false };   // dreams carried home (the giant's door), and the one in her hands
 save.painting ||= ''; save.giftDay ||= '';
 // ponytail: a full quota drops the write instead of the frame -- postcards are ~1 MB
 // of the 5 MB budget; prune save.postcards harder if kids hit it
@@ -1439,7 +1443,7 @@ addEventListener('pointerdown', (e) => {
     knobEl.style.transform = 'translate(0,0)';
   } else {
     drag = { mode: 'cam', id: e.pointerId, x: e.clientX, y: e.clientY };
-    tap = { id: e.pointerId, t: performance.now(), moved: 0 };
+    tap = { id: e.pointerId, t: performance.now(), moved: 0, x: e.clientX, y: e.clientY };
   }
 });
 addEventListener('pointermove', (e) => {
@@ -1473,8 +1477,10 @@ const endDrag = (e) => {
   if (drag?.mode === 'pinch' && pts.size >= 2) return;
   // a tap on the world is the same as tapping the name tag: a still finger on a
   // pickup or the rowboat acts.  only for things a stray tap can undo.
-  if (tap && tap.id === e.pointerId && tap.moved < 12 && performance.now() - tap.t < 420
-      && near && (near.kind === 'node' || near.kind === 'boat')) interact();
+  if (tap && tap.id === e.pointerId && tap.moved < 12 && performance.now() - tap.t < 420) {
+    if (inIsle) isleTap(tap.x ?? 0, tap.y ?? 0);
+    else if (near && (near.kind === 'node' || near.kind === 'boat')) interact();
+  }
   tap = null;
   drag = null;
 };
@@ -2213,6 +2219,7 @@ const chordHitsPond = (pd, ax, az, bx, bz) => {
   return Math.hypot(ax + dx * t - pd.x, az + dz * t - pd.z) < pd.r + 0.6;
 };
 function groundAt(x, z, yRef = 1e3) {
+  if (inIsle) return isle.ground(x, z);
   if (inCave) return caveGround(x, z);
   // highest surface wins, and nothing breaks early: a stone under a bridge used to
   // win the loop before the deck was looked at, and she dropped onto it mid-plank
@@ -2276,6 +2283,7 @@ const PR = 0.26;
 const PROP_SOLID = [];
 
 function pushOut(x, z) {
+  if (inIsle) return isle.pushOut(x, z, player.position.y);
   if (inCave && caveRoom) {
     const BODY = 0.42;  // her half-width: stop at the rock face, not inside it
     let px = x, pz = z;
@@ -2787,7 +2795,7 @@ $('#photo').onclick = () => {
 };
 $('#shot').onclick = (e) => {
   e.stopPropagation();
-  renderer.render(inCave ? caveScene : scene, camera);
+  renderer.render(inIsle ? isle.scene : inCave ? caveScene : scene, camera);
   const src = renderer.domElement;
   const w = 480, h = Math.round((src.height / src.width) * w);
   const cv = document.createElement('canvas');
@@ -3381,7 +3389,7 @@ function doorCheck() {
 
 function doorTap() {
   if (!doorOpen) { toast(giant && giant.awake ? `The portal is dark: ${dreamsHome()}/7 dreams are home.` : `The portal sleeps while he sleeps.`); return; }
-  openMenu('Beyond the door', [{ label: 'The far side is still being built — keep exploring', fn: () => {} }]);
+  enterIsle();
 }
 
 // what the HUD and the map pin should point at: the one in her hands, else the next
@@ -3715,6 +3723,17 @@ function objectives() {
 function updateObjective() {
   const el = $('#obj'), sw = $('#objsw');
   if (!el) return;
+  if (inIsle) {
+    if (sw) sw.hidden = true;
+    let best = null, bd = 1e9;
+    for (const p of isle.pads) {
+      const d = Math.hypot(p.x - player.position.x, p.z - player.position.z);
+      if (d < bd) { bd = d; best = p; }
+    }
+    const inHub = Math.hypot(player.position.x - isle.hub.x, player.position.z - isle.hub.z) < 13;
+    el.innerHTML = inHub ? 'The island he built' : `${isle.SECTION[best.i]} <small>${Math.round(bd)} m</small>`;
+    return;
+  }
   if (inCave) {
     if (sw) sw.hidden = true;
     el.innerHTML = `Crystals <b>${caveFound}/3</b>`;
@@ -3952,6 +3971,8 @@ function interact() {
     hud(); persist();
   } else if (near.kind === 'dream') {
     takeDream(near.d);
+  } else if (near.kind === 'isle') {
+    isleToggle();
   } else if (near.kind === 'ring') {
     if (dreamCarry() >= 0) placeDream(); else doorTap();
   }
@@ -3959,6 +3980,13 @@ function interact() {
 
 function updateNear() {
   if (lab && lab.cur) { near = null; promptEl.hidden = true; actEl.hidden = true; return; }
+  if (inIsle) {
+    promptEl.hidden = false; actEl.hidden = false;
+    promptEl.textContent = isleMode ? `Putting back ${ISLE_NAME[save.isle.held] || 'a block'}` : 'Tap a block to clear it';
+    actEl.textContent = isleMode ? 'Place' : 'Break';
+    near = { kind: 'isle' };
+    return;
+  }
   let best = null, bd = 3.1;
   const px = player.position.x, pz = player.position.z;
   if (giant && Math.hypot(giant.x - px, giant.z - pz) < 6.5) {
@@ -4233,6 +4261,9 @@ function updateSky() {
   waterU.sun.value.set(Math.sin(gAz) * gc, Math.sin(gAlt), Math.cos(gAz) * gc);
   waterU.glint.value.copy(upNow ? cSunGlint : cMoonGlint)
     .multiplyScalar(upNow ? 0.35 + 0.65 * day : 0.5 * (1 - day));
+  // the island has no clock of its own: it is handed this frame's day, and lifts the
+  // night so 8pm is moonlit rather than a black screen
+  if (inIsle && isle) isle.setNight(day, skyCol);
 }
 
 
@@ -5650,6 +5681,108 @@ function leaveCave() {
     toast('Back in the light ☀️');
     sfx.chime();
   }, 300);
+}
+
+// ---------------------------------------------------------------- the island
+// The place the giant built while he slept. It is a second scene for the same
+// reason the caves are: nothing of the meadow has to be unloaded to walk into it,
+// and the meadow keeps its own sky while she is away.
+let isle = null, inIsle = false, isleReturn = null, isleMode = 0;
+const ISLE_FLAG = /[?&]isle\b/.test(location.search);
+const ISLE_CAP = 6000;                       // ~73 KB of save, measured
+
+function ensureIsle() {
+  if (isle) return isle;
+  isle = makeIsle(save.seed ^ 0x5eed, save.isle.edits);
+  isleMode = save.isle.mode | 0;
+  return isle;
+}
+
+function enterIsle(from) {
+  if (inIsle) return;
+  ensureIsle();
+  isleReturn = from || { x: player.position.x, z: player.position.z, ry: player.rotation.y };
+  $('#fade').classList.add('on');
+  promptEl.hidden = true; actEl.hidden = true; near = null;
+  sfx.blip(240, 0.6, 'sine', 0.12);
+  setTimeout(() => {
+    inIsle = true;
+    $('#camp').hidden = true;
+    $('#map').hidden = true;                 // the meadow's map would be a lie out here
+    isle.scene.add(player, fluffy);
+    const h = isle.hub;
+    player.position.set(h.x, isle.ground(h.x, h.z), h.z - 3);
+    player.rotation.y = Math.PI;
+    bridgeY = player.position.y;
+    fluffy.position.set(h.x + 1.2, bridgeY, h.z - 2);
+    camYaw = Math.PI; camNear = 9.6;
+    save.isle.on = true;
+    persist();
+    sfx.setTheme('isle');
+    $('#fade').classList.remove('on');
+    toast('The island he built while he slept');
+    updateObjective();
+  }, 300);
+}
+
+function leaveIsle() {
+  if (!inIsle) return;
+  $('#fade').classList.add('on');
+  setTimeout(() => {
+    scene.add(player, fluffy);
+    inIsle = false;
+    $('#camp').hidden = false;
+    $('#map').hidden = false;
+    const r = isleReturn || { x: 45, z: 71, ry: 0 };
+    player.position.set(r.x, 0, r.z);
+    player.rotation.y = r.ry ?? 0;
+    bridgeY = groundAt(r.x, r.z);
+    player.position.y = bridgeY;
+    fluffy.position.set(r.x + 1.2, bridgeY, r.z + 1);
+    camYaw = player.rotation.y + Math.PI; camNear = 9.6;
+    save.isle.on = false;
+    persist(); hud(); updateObjective();
+    sfx.setTheme('meadow');
+    $('#fade').classList.remove('on');
+    toast('Back in the meadow 🌿');
+    sfx.chime();
+  }, 300);
+}
+
+// a tap on the island edits a block. The ray walks the grid instead of the mesh:
+// merged geometry has no per-block identity left in it, and the walk also says
+// which face was hit, which is the difference between breaking and placing.
+const isleRay = new THREE.Raycaster();
+function isleTap(cxp, cyp) {
+  if (!inIsle || !isle) return;
+  isleRay.setFromCamera(new THREE.Vector2((cxp / innerWidth) * 2 - 1, -(cyp / innerHeight) * 2 + 1), camera);
+  const o = isleRay.ray.origin, d = isleRay.ray.direction;
+  const hit = isle.ray(o.x, o.y, o.z, d.x, d.y, d.z, 26);
+  if (!hit) return;
+  if (isle.editCount() >= ISLE_CAP) { toast('The island is full of your work. Go and enjoy it.'); return; }
+  if (!isleMode) {
+    const id = isle.at(hit.x, hit.y, hit.z);
+    if (hit.y === 0) { toast('That is the bottom of the world.'); return; }
+    if (id === ISLE_B.crystal || id === ISLE_B.glow) { toast('That one is holding the island together.'); return; }
+    isle.set(hit.x, hit.y, hit.z, 0);
+    save.isle.held = id;                     // what she broke is what she can put back
+    sfx.gather(1);
+    persist();
+  } else {
+    const x = hit.x + hit.nx, y = hit.y + hit.ny, z = hit.z + hit.nz;
+    if (isle.at(x, y, z)) return;
+    if (Math.hypot(x + 0.5 - player.position.x, z + 0.5 - player.position.z) < 1.2
+        && y < player.position.y + 1.9 && y + 1 > player.position.y) return;   // not inside her
+    isle.set(x, y, z, save.isle.held || ISLE_B.plank);
+    sfx.blip(320, 0.09, 'square', 0.10);
+    persist();
+  }
+}
+
+function isleToggle() {
+  isleMode = isleMode ? 0 : 1;
+  save.isle.mode = isleMode;
+  persist();
 }
 
 function caveTakeTreasure() {
@@ -7444,12 +7577,12 @@ function tick() {
   if (inCave && caveRoom) caveTick(dt, t);
   rippleTick(dt);   // cave rings and pond rings expire even when nothing is fishing
 
-  if ((rebuildAcc += dt) > 0.4) { rebuildAcc = 0; if (!inCave) { refreshChunks(player.position.x, player.position.z); Scatter(); } }
-  if (!inCave) paveTrails(player.position.x, player.position.z);
+  if ((rebuildAcc += dt) > 0.4) { rebuildAcc = 0; if (!inCave && !inIsle) { refreshChunks(player.position.x, player.position.z); Scatter(); } }
+  if (!inCave && !inIsle) paveTrails(player.position.x, player.position.z);
   if ((skyAcc += dt) > 5) { skyAcc = 0; updateSky(); }
   placeSky();
   if ((mapAcc += dt) > 0.18) { mapAcc = 0; drawMap(); }
-  if ((saveAcc += dt) > 3) { saveAcc = 0; if (!inCave) { save.x = player.position.x; save.z = player.position.z; persist(); } }
+  if ((saveAcc += dt) > 3) { saveAcc = 0; if (!inCave && !inIsle) { save.x = player.position.x; save.z = player.position.z; persist(); } }
 
   if (!inCave && t - (window.__lastReg || 0) > 0.5) {
     window.__lastReg = t;
@@ -7633,7 +7766,7 @@ function tick() {
     if (c.bird) c.bird.visible = hourNow >= 5 && hourNow < 9;
   }
 
-  renderer.render(inCave ? caveScene : scene, camera);
+  renderer.render(inIsle ? isle.scene : inCave ? caveScene : scene, camera);
 }
 
 // ---------------------------------------------------------------- boot
@@ -7651,6 +7784,12 @@ updateObjective();
 // he picks his spot before the first chunk is built, or the trees are already there
 // and the clearing lands on top of them
 ensureDreams();   // needs the camps and the giant to exist first
+// ?isle boots straight onto the island: the door wants seven dreams home, which is a
+// long walk for a debug run
+if (ISLE_FLAG) {
+  save.placed = [0, 1, 2, 3, 4, 5, 6]; doorOpen = true;
+  setTimeout(() => enterIsle({ x: 45, z: 71, ry: 0 }), 500);
+}
 refreshChunks(player.position.x, player.position.z, true);
 ensureRegion(Math.floor(player.position.x / R), Math.floor(player.position.z / R));
 // the puzzle hall is parked, not deleted: lab.js stays for the word-tile game
@@ -7713,6 +7852,8 @@ if ('serviceWorker' in navigator) {
 // ponytail: test hook, only read by the headless harness (?debug)
 if (DBG) window.__w = {
   pushOut, save, scene, camera,
+  sfx,
+  audio: () => ({ theme: sfx.theme, beat: sfx.beat, air: sfx.air ? { f: Math.round(sfx.air.bp.frequency.value), v: +sfx.air.g.gain.value.toFixed(4) } : null, muted: sfx.muted, state: sfx.ctx ? sfx.ctx.state : 'none' }),
   lab: () => lab,
   fluffy: () => ({ sit: +catSit.toFixed(2), x: +fluffy.position.x.toFixed(2), z: +fluffy.position.z.toFixed(2),
     gap: +(fluffy.userData.gap || 0).toFixed(2), bank: !!iceWait, round: !!catRound }),
@@ -7743,6 +7884,17 @@ if (DBG) window.__w = {
     return { h: +skyH.toFixed(2), alt: +skySun.toFixed(2), sunY: v(sunDisc), moonY: v(moonDisc), sunVis: sunDisc.visible, moonVis: moonDisc.visible, day: +dayLight.toFixed(2) };
   },
   tp: (x, z, r) => { player.position.set(x, 0, z); if (r !== undefined) player.rotation.y = r; },
+  isleGo: (x, z) => { enterIsle(); return new Promise((res) => setTimeout(() => {
+    if (x !== undefined) { player.position.set(x, bridgeY, z); }
+    res(__w.isleInfo());
+  }, 700)); },
+  isleBack: () => { leaveIsle(); },
+  isleInfo: () => (isle ? { in: inIsle, mode: isleMode, held: save.isle.held, edits: isle.editCount(), ...isle.stats() } : null),
+  isleAt: (x, y, z) => isle.at(x, y, z),
+  isleTop: (x, z) => isle.topOf(x, z),
+  isleSet: (x, y, z, id) => { isle.set(x, y, z, id); persist(); return isle.topOf(x, z); },
+  isleTapAt: (x, z) => { const t = isle.ray(x, 30, z, 0, -1, 0, 40); return t; },
+  isleNight: (day) => { isle.setNight(day, skyCol); return { bg: isle.scene.background.getHexString() }; },
   near: () => (near ? near.kind : null),
   lit: () => ({ on: sparkLight.intensity > 0.02, i: +sparkLight.intensity.toFixed(2), x: Math.round(sparkLight.position.x), z: Math.round(sparkLight.position.z) }),
   spot: (i, j) => { const q = spot(i, j); return { x: Math.round(q.x), z: Math.round(q.z) }; },

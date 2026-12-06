@@ -1,17 +1,29 @@
 // Everything is synthesised - no audio files to download or cache.
 // Music is a slow I-V-vi-IV progression in D major with a pentatonic melody,
-// scheduled on a lookahead clock so it stays in time.
+// scheduled on a lookahead clock so it stays in time. The island gets its own
+// theme (see THEMES) - same scheduler, different key, tempo, chords and air.
 
+// Two places, two moods. Same synth, different root, tempo, chords and air bed:
+// the meadow is bright D major over a leaf rustle; the island is slower, lower,
+// minor pentatonic over open fifths, with surf instead of leaves.
 const D4 = 293.66;
-const hz = (semi) => D4 * Math.pow(2, semi / 12);
-const CHORDS = [
-  [0, 4, 7],    // D
-  [7, 11, 14],  // A
-  [9, 14, 18],  // Bm
-  [5, 9, 12],   // G
-];
-const PENT = [0, 2, 4, 7, 9, 12, 14, 16];
-const BEAT = 0.44;
+const hz = (semi, root = D4) => root * Math.pow(2, semi / 12);
+const THEMES = {
+  meadow: {
+    root: D4, beat: 0.44,
+    chords: [[0, 4, 7], [7, 11, 14], [9, 14, 18], [5, 9, 12]],     // D  A  Bm  G
+    pent: [0, 2, 4, 7, 9, 12, 14, 16],
+    pad: 'sine', arp: 'triangle',
+    air: [2600, 0.004],                                             // leaves: high, quiet
+  },
+  isle: {
+    root: 220, beat: 0.56,
+    chords: [[0, 7, 12], [-2, 5, 10], [-5, 2, 7], [-4, 3, 9]],      // open fifths, no thirds
+    pent: [0, 3, 5, 7, 10, 12, 15, 17],                             // A minor pentatonic
+    pad: 'triangle', arp: 'sine',
+    air: [480, 0.02],                                               // surf: low, present
+  },
+};
 
 export class Sound {
   constructor() {
@@ -19,6 +31,20 @@ export class Sound {
     this.muted = false;
     this.beat = 0;
     this.timer = null;
+    this.theme = 'meadow';
+  }
+
+  get th() { return THEMES[this.theme] || THEMES.meadow; }
+
+  setTheme(name) {
+    if (!THEMES[name] || name === this.theme) return;
+    this.theme = name;
+    this.beat = 0;                                   // new place starts on its tonic
+    if (!this.ctx || !this.air) return;
+    const [f, v] = this.th.air, t = this.ctx.currentTime;
+    this.air.bp.frequency.setTargetAtTime(f, t, 0.6);
+    this.air.g.gain.setTargetAtTime(v, t, 0.6);
+    this.air.lg.gain.setTargetAtTime(v, t, 0.6);
   }
 
   start() {
@@ -58,34 +84,38 @@ export class Sound {
   // schedule a beat early enough that the audio clock, not setTimeout, is in charge
   schedule() {
     if (!this.ctx || this.muted) return;
+    // muted or backgrounded, `next` falls behind: jump ahead instead of firing
+    // every missed beat at once when sound comes back
+    if (this.next < this.ctx.currentTime) this.next = this.ctx.currentTime + 0.05;
     while (this.next < this.ctx.currentTime + 0.35) {
       this.playBeat(this.beat++, this.next);
-      this.next += BEAT;
+      this.next += this.th.beat;
     }
   }
 
   playBeat(b, at) {
-    const bar = Math.floor(b / 8) % CHORDS.length;
-    const chord = CHORDS[bar];
+    const { chords, pent, root, pad, arp, beat } = this.th;
+    const bar = Math.floor(b / 8) % chords.length;
+    const chord = chords[bar];
     const inBar = b % 8;
 
     if (inBar === 0) {
       // warm pad on the chord root and fifth
-      chord.slice(0, 2).forEach((s, i) => this.tone(hz(s - 12 + i * 5), at, BEAT * 8, 0.05, 'sine', 700));
+      chord.slice(0, 2).forEach((s, i) => this.tone(hz(s - 12 + i * 5, root), at, beat * 8, 0.05, pad, 700));
       return;
     }
     // arpeggio: walk the chord, up an octave
     const s = chord[inBar % 3] + 12;
-    this.tone(hz(s), at, BEAT * 0.9, 0.045, 'triangle', 2200);
+    this.tone(hz(s, root), at, beat * 0.9, 0.045, arp, 2200);
 
     // melody on the off-beats, pentatonic, sparse
     if (inBar % 4 === 2) {
-      const m = PENT[(b * 3) % PENT.length];
-      this.tone(hz(m + 12), at + BEAT * 0.5, BEAT * 2.4, 0.05, 'sine', 1800);
+      const m = pent[(b * 3) % pent.length];
+      this.tone(hz(m + 12, root), at + beat * 0.5, beat * 2.4, 0.05, 'sine', 1800);
     }
     if (Math.random() < 0.18) {
-      const m = PENT[Math.floor(Math.random() * PENT.length)];
-      this.tone(hz(m + 24), at + BEAT * 0.25, BEAT * 1.6, 0.018, 'sine', 3000);
+      const m = pent[Math.floor(Math.random() * pent.length)];
+      this.tone(hz(m + 24, root), at + beat * 0.25, beat * 1.6, 0.018, 'sine', 3000);
     }
   }
 
@@ -104,18 +134,20 @@ export class Sound {
     o.stop(at + dur + 0.05);
   }
 
-  // filtered noise bed: leaves moving
+  // filtered noise bed: it was a constant 700 Hz whoosh that read as surf, so it
+  // is now quiet, high and deeply swelling - leaves, with real gaps between gusts
   breeze() {
     const c = this.ctx, len = c.sampleRate * 4;
     const buf = c.createBuffer(1, len, c.sampleRate), d = buf.getChannelData(0);
     for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
     const src = c.createBufferSource(); src.buffer = buf; src.loop = true;
-    const bp = c.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 700; bp.Q.value = 0.6;
-    const g = c.createGain(); g.gain.value = 0.03;
+    const bp = c.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = this.th.air[0]; bp.Q.value = 1.2;
+    const g = c.createGain(); g.gain.value = this.th.air[1];
     const lfo = c.createOscillator(), lg = c.createGain();
-    lfo.frequency.value = 0.07; lg.gain.value = 0.018;
+    lfo.frequency.value = 0.11; lg.gain.value = this.th.air[1];   // swell spans silence
     lfo.connect(lg).connect(g.gain); lfo.start();
     src.connect(bp).connect(g).connect(this.master); src.start();
+    this.air = { bp, g, lg };
   }
 
   blip(freq, dur = 0.18, type = 'sine', vol = 0.22) {
@@ -124,7 +156,7 @@ export class Sound {
   }
 
   // one note of the world's own scale - used by the mushroom patch
-  note(i) { this.blip(hz(PENT[i % PENT.length] + 12), 0.9, 'triangle', 0.16); }
+  note(i) { const t = this.th; this.blip(hz(t.pent[i % t.pent.length] + 12, t.root), 0.9, 'triangle', 0.16); }
 
   // surface: hollow on planks, gritty on gravel/sand, soft on grass, a long hiss on ice
   step(surface = 'grass') {
@@ -161,7 +193,7 @@ export class Sound {
   splash() { this.noise(0.4, 900, 0.8, 0.12); }
   wood() { this.blip(320, 0.12, 'triangle', 0.08); }
 
-  gather(i = 0) { this.blip(hz(PENT[i % 3] + 12), 0.22, 'triangle', 0.2); }
+  gather(i = 0) { const t = this.th; this.blip(hz(t.pent[i % 3] + 12, t.root), 0.22, 'triangle', 0.2); }
   unlock() { [0, 4, 7, 12].forEach((s, i) => setTimeout(() => this.blip(hz(s + 12), 0.4, 'triangle', 0.18), i * 90)); }
   restore() { [0, 7, 12, 16].forEach((s) => this.blip(hz(s), 1.6, 'sine', 0.1)); }
   chime() { [12, 16, 19].forEach((s, i) => setTimeout(() => this.blip(hz(s), 1.2, 'sine', 0.09), i * 140)); }
