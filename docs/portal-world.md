@@ -280,6 +280,9 @@ The 96x96 island is a walkthrough, not the shipped one. Settled in conversation:
   prompt: `doorOpen` is false all winter, so there is no surface, no light and no prompt at the
   ring. Nothing to explain, nothing to rattle. `?season=winter` reproduces it, `?season=spring`
   and `?debug`/`?portal` open it for testing.
+- **It only hides once.** `save.isle.ever` is set the first time she walks through, and from then
+  on winter changes nothing: the door is hers. Hiding it a second winter would be taking something
+  away, which is the one thing a save must never do.
 - **7/7 ends with the giant.** He is asleep in the hub from the first minute; opening all seven
   gates is what wakes him. `giant_lotus.glb` already exists. Options considered and why A won are
   in the transcript: the ending is a face, not a score, and it costs one loader call and a rotation.

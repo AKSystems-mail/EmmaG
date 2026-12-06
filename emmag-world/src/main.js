@@ -61,7 +61,7 @@ save.crossed ||= 0; save.bestSkip ||= 0; save.boat ||= false; save.skates ||= 0;
 save.placed ||= []; save.carry ||= -1;
 // the island: its edits are a sparse diff of a seeded world, so an untouched island
 // costs nothing and a heavily built one costs ~12 bytes a block
-save.isle ||= { edits: {}, held: ISLE_B.plank, mode: 0, on: false };   // dreams carried home (the giant's door), and the one in her hands
+save.isle ||= { edits: {}, held: ISLE_B.plank, mode: 0, on: false, ever: 0 };   // dreams carried home (the giant's door), and the one in her hands
 save.painting ||= ''; save.giftDay ||= '';
 // ponytail: a full quota drops the write instead of the frame -- postcards are ~1 MB
 // of the 5 MB budget; prune save.postcards harder if kids hit it
@@ -3029,10 +3029,12 @@ const PORTAL_TEST = /[?&](portal|debug)\b/.test(location.search);
 // in winter the way through does not exist at all: no light, no prompt, nothing to refuse.
 // it is not a lock she can rattle, it is simply not there yet.
 // ?season=spring is already a preview flag, and ?debug/?portal are the test paths.
+// winter hides the door the first time and never again: once she has been through, it is hers
+const PORTAL_EVER = !!save.isle.ever;
 // ?season=winter wins over the test flag, so the winter build can actually be tested
-const PORTAL_SEASON = new URLSearchParams(location.search).has('season')
+const PORTAL_SEASON = PORTAL_EVER || (new URLSearchParams(location.search).has('season')
   ? SEASON !== 'winter'
-  : SEASON !== 'winter' || PORTAL_TEST;
+  : SEASON !== 'winter' || PORTAL_TEST);
 
 // Real relic models, made in relics/*.py. Two materials each — the dream colour
 // and a gold detail — so they cannot be merged into one geometry like the world
@@ -5748,6 +5750,7 @@ function enterIsle(from, at0, keepOn = true) {
     camYaw = player.rotation.y + Math.PI; camNear = 9.6;
     save.isle.at = [player.position.x, player.position.z, player.rotation.y];
     save.isle.on = keepOn;
+    save.isle.ever = 1;   // the door never closes on her again, winter or not
     persist();
     sfx.setTheme('isle');
     $('#fade').classList.remove('on');
