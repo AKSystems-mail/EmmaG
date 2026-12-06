@@ -1,9 +1,9 @@
 // Everything is synthesised - no audio files to download or cache.
 // Music is a slow I-V-vi-IV progression in D major with a pentatonic melody,
 // scheduled on a lookahead clock so it stays in time. The island gets its own
-// theme (see THEMES) - same scheduler, different key, tempo, chords and air.
+// theme (see THEMES) - same scheduler, different key, tempo and chords.
 
-// Two places, two moods. Same synth, different root, tempo, chords and air bed:
+// Two places, two moods. Same synth, different root, tempo and chords:
 // the meadow is bright D major over a leaf rustle; the island is slower, lower,
 // minor pentatonic over open fifths, with surf instead of leaves.
 const D4 = 293.66;
@@ -14,14 +14,12 @@ const THEMES = {
     chords: [[0, 4, 7], [7, 11, 14], [9, 14, 18], [5, 9, 12]],     // D  A  Bm  G
     pent: [0, 2, 4, 7, 9, 12, 14, 16],
     pad: 'sine', arp: 'triangle',
-    air: [2600, 0.004],                                             // leaves: high, quiet
   },
   isle: {
     root: 220, beat: 0.56,
     chords: [[0, 7, 12], [-2, 5, 10], [-5, 2, 7], [-4, 3, 9]],      // open fifths, no thirds
     pent: [0, 3, 5, 7, 10, 12, 15, 17],                             // A minor pentatonic
     pad: 'triangle', arp: 'sine',
-    air: [480, 0.02],                                               // surf: low, present
   },
 };
 
@@ -40,11 +38,6 @@ export class Sound {
     if (!THEMES[name] || name === this.theme) return;
     this.theme = name;
     this.beat = 0;                                   // new place starts on its tonic
-    if (!this.ctx || !this.air) return;
-    const [f, v] = this.th.air, t = this.ctx.currentTime;
-    this.air.bp.frequency.setTargetAtTime(f, t, 0.6);
-    this.air.g.gain.setTargetAtTime(v, t, 0.6);
-    this.air.lg.gain.setTargetAtTime(v, t, 0.6);
   }
 
   start() {
@@ -69,7 +62,6 @@ export class Sound {
     this.wet.gain.value = 0;
     this.bus.connect(d); d.connect(lp); lp.connect(fb); fb.connect(d);
     lp.connect(this.wet); this.wet.connect(this.master);
-    this.breeze();
     this.next = this.ctx.currentTime + 0.15;
     this.timer = setInterval(() => this.schedule(), 90);
   }
@@ -132,22 +124,6 @@ export class Sound {
     o.connect(g).connect(lp).connect(this.bus);
     o.start(at);
     o.stop(at + dur + 0.05);
-  }
-
-  // filtered noise bed: it was a constant 700 Hz whoosh that read as surf, so it
-  // is now quiet, high and deeply swelling - leaves, with real gaps between gusts
-  breeze() {
-    const c = this.ctx, len = c.sampleRate * 4;
-    const buf = c.createBuffer(1, len, c.sampleRate), d = buf.getChannelData(0);
-    for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
-    const src = c.createBufferSource(); src.buffer = buf; src.loop = true;
-    const bp = c.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = this.th.air[0]; bp.Q.value = 1.2;
-    const g = c.createGain(); g.gain.value = this.th.air[1];
-    const lfo = c.createOscillator(), lg = c.createGain();
-    lfo.frequency.value = 0.11; lg.gain.value = this.th.air[1];   // swell spans silence
-    lfo.connect(lg).connect(g.gain); lfo.start();
-    src.connect(bp).connect(g).connect(this.master); src.start();
-    this.air = { bp, g, lg };
   }
 
   blip(freq, dur = 0.18, type = 'sine', vol = 0.22) {

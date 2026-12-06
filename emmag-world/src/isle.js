@@ -136,15 +136,16 @@ export function makeIsle(seed = 1, edits = {}) {
   });
 
   function tree(x, h, z, sd) {
-    const th = 4 + Math.round(hash(x, 0, z, sd) * 2);
+    const th = 5 + Math.round(hash(x, 0, z, sd) * 2);
     for (let y = 0; y < th; y++) put(x, h + y, z, B.log);
     // two rings and a cap: enough silhouette to read as a tree from the hub, and
     // cheap enough that a pad can hold more than one
-    for (const [dy, rr] of [[th - 3, 2], [th - 1, 2], [th, 1], [th + 1, 0]]) {
+    for (const [dy, rr] of [[th - 2, 2], [th, 1], [th + 1, 1], [th + 2, 0]]) {
       for (let dx = -rr; dx <= rr; dx++) for (let dz = -rr; dz <= rr; dz++) {
         if (Math.abs(dx) + Math.abs(dz) > rr + 1) continue;
         if (dx === 0 && dz === 0 && dy <= th - 1) continue;
         if (at(x + dx, h + dy, z + dz) === B.air) put(x + dx, h + dy, z + dz, B.leaves);
+        if (rr === 2 && Math.abs(dx) + Math.abs(dz) === 2 && hash(x + dx, dy, z + dz, sd) > 0.65) continue;   // ragged edge, not a slab
       }
     }
   }
