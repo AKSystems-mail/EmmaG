@@ -6419,6 +6419,9 @@ function feedDeer(d) {
 const deer = [];
 let stillT = 0, pPrevX = 0, pPrevZ = 0, deerToast = false;
 function lifeTick(dt, t) {
+  // the meadow's animals are in the other scene: no herons taking off, no deer walking up,
+  // and no toasts about either while she is on the island or underground
+  if (inIsle || inCave) return;
   for (const pd of ponds.values()) {
     for (const f of pd.fish) {
       const u = f.userData;
