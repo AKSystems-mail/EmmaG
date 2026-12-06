@@ -10,6 +10,7 @@
 // floor is.
 
 import * as THREE from 'three';
+import { portalGlow } from './portal.js';
 
 export const S = 96;        // blocks across; 1 block = 1 m
 export const H = 16;        // how deep the world goes, underground included
@@ -270,6 +271,11 @@ export function makeIsle(seed = 1, edits = {}) {
   // that cannot be seen are never made, which is why an island this size costs
   // about a hundred thousand triangles instead of a million.
   const scene = new THREE.Scene();
+  // the doorway gets the same swirl as his circle: rings standing in the opening and dots
+  // of light climbing out, so the way home is the brightest thing on the hub
+  const doorGlow = portalGlow(0xfff0c8, { r: 1.35, n: 14, flat: false, h: 2.4 });
+  doorGlow.group.position.set(door.x + 0.5, door.y + 1.5, door.z + 0.5);   // centred in the 3-tall opening
+  scene.add(doorGlow.group);
   scene.background = new THREE.Color(0x9ec6d8);
   scene.fog = new THREE.Fog(0x9ec6d8, 60, 150);
   // copied from the overworld's sky every frame by setNight(): same hour, same mood,
@@ -382,6 +388,8 @@ export function makeIsle(seed = 1, edits = {}) {
       return { tris, chunks: meshes.length, draws: scene.children.length };
     },
     setNight(day, skyCol) {
+      // setNight runs once a frame while she is out here, so the swirl rides on it
+      doorGlow.tick(performance.now() / 1000, true);
       // the island has no sun of its own: it borrows the overworld's mood, lifted so
       // that night is moonlit blue rather than black, because she builds at 8pm
       const l = 0.3 + 0.7 * day;

@@ -5,6 +5,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { makeProblem, stepLevel, MAX_LEVEL } from './math.js';
 import { makeIsle, B as ISLE_B, NAME as ISLE_NAME } from './isle.js';
 import { Sound } from './audio.js';
+import { portalGlow } from './portal.js';
 // lab.js is parked (see the boot comment): nothing constructs it, so nothing imports it
 
 const $ = (s) => document.querySelector(s);
@@ -3084,7 +3085,7 @@ const loadRelic = (i, name, h) => loadPack(`/models/relic_${name}.glb`, (gl) => 
 // 1.2u matched the old primitives but read as a thumbnail in play; 1.6 is
 // still under Emma's 2.03 and keeps the plinth from looking like a shelf
 DREAMS.forEach((d, i) => { if (RELIC_FILES[i]) loadRelic(i, RELIC_FILES[i], 1.6); });
-let swirl = [], portalLight = null;
+let meadowGlow = null, portalLight = null;
 const placedViews = [];   // the models standing in the ring, one per dream home
 
 const dreamCarry = () => (save.carry >= 0 && save.carry < DREAM_SOCKETS ? save.carry : -1);
@@ -3179,16 +3180,9 @@ function ensureDreams() {
   doorMesh.rotation.x = -Math.PI / 2;
   doorMesh.position.y = -0.04;
   portal.add(doorMesh);
-  // three rings of light turning against each other: the whole swirl, no shader
-  swirl = [0.9, 1.5, 2.05].map((rr, k) => {
-    const m = new THREE.Mesh(new THREE.TorusGeometry(rr, 0.05, 3, 26),
-      new THREE.MeshBasicMaterial({ color: k === 1 ? 0xffffff : 0x7ff0ff, transparent: true,
-        opacity: 0.06, blending: THREE.AdditiveBlending, depthWrite: false }));
-    m.rotation.x = -Math.PI / 2;
-    m.position.y = 0.02 + k * 0.03;
-    portal.add(m);
-    return m;
-  });
+  // three rings turning against each other with dots of light climbing out: the swirl
+  meadowGlow = portalGlow(0x7ff0ff, { r: 2.1, n: 18, flat: true, h: 2.6 });
+  portal.add(meadowGlow.group);
   portalLight = new THREE.PointLight(0x7ff0ff, 0, 14);
   portalLight.position.y = 0.8;
   portal.add(portalLight);
@@ -3328,12 +3322,7 @@ function dreamTick(t) {
   }
   // shut: three faint rings slowly turning, so it reads as waiting rather than broken.
   // open: they speed up and turn against each other, which is the swirl in the reference.
-  for (let k = 0; k < swirl.length; k++) {
-    const m = swirl[k];
-    m.rotation.z = t * (k % 2 ? -1 : 1) * (doorOpen ? 1.1 + k * 0.7 : 0.18);
-    m.material.opacity += ((doorOpen ? 0.55 : 0.06) - m.material.opacity) * 0.05;
-    m.scale.setScalar(1 + Math.sin(t * 1.6 + k) * (doorOpen ? 0.04 : 0.012));
-  }
+  if (meadowGlow) meadowGlow.tick(t, doorOpen);
   if (portalLight) portalLight.intensity += ((doorOpen ? 2.4 + Math.sin(t * 3.1) * 0.5 : 0) - portalLight.intensity) * 0.06;
   if (doorOpen && doorMesh.material.opacity < 0.5) doorMesh.material.opacity += 0.01;
 }
