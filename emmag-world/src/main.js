@@ -51,6 +51,8 @@ if (!Number.isFinite(save.x) || !Number.isFinite(save.z) || (save.x === 0 && sav
 save.gates ||= []; save.res ||= { wood: 0, stone: 0, bloom: 0, spark: 0 };
 if (!save.gates.length) save.gates.push(regionKey(save.x, save.z));
 save.friends ||= []; save.camps ||= []; save.fireflies ||= false;
+// she used to be called Bramble: a save from before the rename must not make her a stranger
+save.friends = save.friends.map((n) => (n === 'Bramble' ? 'Hazel' : n));
 save.journal ||= []; save.badges ||= []; save.catches ||= []; save.notes ||= [];
 save.garden ||= []; save.gifts ||= 0; save.names ||= {}; save.postcards ||= [];
 save.caves ||= []; save.treasure ||= []; save.caches ||= []; save.lit ||= [];
@@ -1652,7 +1654,7 @@ function restore(lm) {
 const CAST = [
   { name: 'Marlow', rx: 1, rz: 0, hue: 0.05, line: 'The stones hum when you are near. Can you hear them?' },
   { name: 'Pip', rx: 0, rz: 0, hue: 0.33, line: 'I counted the rain once. I lost count at forty.' },
-  { name: 'Bramble', rx: 0, rz: 1, hue: 0.08, line: 'Slow is a perfectly good speed.' },
+  { name: 'Hazel', rx: 0, rz: 1, hue: 0.08, line: 'Slow is a perfectly good speed.' },
   { name: 'Nix', rx: -1, rz: 0, hue: 0.75, line: 'Night is just day with the lights turned down.' },
 ];
 const friends = new Map();
@@ -3447,7 +3449,7 @@ const ASKS = {
     { stat: 'postcards', n: 1, what: 'postcards made', gift: 'a raindrop drawing' },
     { stat: 'fish', n: 12, what: 'finds at the pond', gift: 'a glass float' },
   ],
-  Bramble: [
+  Hazel: [
     { res: 'wood', n: 4, gift: 'a walking stick' },
     { stat: 'garden', n: 2, what: 'things growing in your garden', gift: 'a seed packet' },
     { res: 'bloom', n: 5, gift: 'a pressed flower' },
@@ -3732,7 +3734,12 @@ function updateObjective() {
       if (d < bd) { bd = d; best = p; }
     }
     const inHub = Math.hypot(player.position.x - isle.hub.x, player.position.z - isle.hub.z) < 13;
-    el.innerHTML = inHub ? 'The island he built' : `${isle.SECTION[best.i]} <small>${Math.round(bd)} m</small>`;
+    // seven plugged gates are the whole of the island's goal: one number she can watch go down
+    const gates = isle.gates();
+    const open = gates.filter((g) => g.open).length;
+    el.innerHTML = inHub
+      ? `The island he built <small>${open}/${gates.length} paths open</small>`
+      : `${isle.SECTION[best.i]} <small>${gates[best.i].open ? 'open' : 'blocked'} · ${Math.round(bd)} m</small>`;
     return;
   }
   if (inCave) {

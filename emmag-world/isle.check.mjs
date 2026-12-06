@@ -41,6 +41,19 @@ const i3 = makeIsle(1234, edits);
 if (i3.ground(top.x + 0.5, top.z + 0.5) !== after) throw new Error('the edit did not come back');
 console.log('reload keeps the hole: ok');
 
+// the island's goal is seven plugged gates: none open at the start, and clearing the
+// bushes out of one mouth is the whole of "progress" out here
+{
+  const g0 = i2.gates();
+  if (g0.length !== 7 || g0.some((g) => g.open)) throw new Error('gates should be seven and all blocked at the start');
+  const pad = i2.pads[0];
+  for (let x = pad.x - 14; x <= pad.x + 14; x++) for (let z = pad.z - 14; z <= pad.z + 14; z++)
+    for (let y = 0; y < 16; y++) if (i2.at(x, y, z) === B.bramble) i2.set(x, y, z, 0);
+  const g1 = i2.gates();
+  if (g1.filter((g) => g.open).length !== 1) throw new Error('clearing one mouth should open exactly one gate');
+  console.log('seven gates, one opens: ok');
+}
+
 // the wall test: a bramble gate is two blocks tall, so it must stop her
 const py = 5;
 const gates = [];

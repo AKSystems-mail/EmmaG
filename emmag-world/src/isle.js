@@ -187,6 +187,7 @@ export function makeIsle(seed = 1, edits = {}) {
       const top = surfaceTop(x, z);
       if (!top || top >= H - 2) continue;
       put(x, top, z, B.bramble); put(x, top + 1, z, B.bramble);
+      (p.gate ||= []).push(`${x},${top},${z}`, `${x},${top + 1},${z}`);
     }
   }
 
@@ -386,6 +387,10 @@ export function makeIsle(seed = 1, edits = {}) {
     hub: { x: cx + 0.5, z: cz + 0.5 },
     door,
     pads, SECTION,
+    // a pad is open when the wall of bushes across its mouth is gone. Every gate is a
+    // place she has to be, so this is the island's progress: nothing else is saved.
+    gates: () => pads.map((p) => ({ i: p.i, name: SECTION[p.i], x: p.x, z: p.z,
+      open: (p.gate || []).every((k) => { const [x, y, z] = k.split(',').map(Number); return at(x, y, z) !== B.bramble; }) })),
     edits, editCount: () => Object.keys(edits).length,
     stats: () => {
       let tris = 0;
