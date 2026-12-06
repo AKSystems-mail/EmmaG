@@ -87,7 +87,8 @@ precision smaller than a fingertip.
 **Save.** `save.isle = { edits: { "x,y,z": blockId }, cleared: [..], tools: [..], held: id }`,
 one sparse diff capped at 6,000 edits (**73 KB measured**, 12.4 bytes per edit) — anything past
 the cap stops recording new places and says so in plain English. Unedited island = regenerated from the seed, so a fresh
-save costs nothing.
+save costs nothing. **Local storage only:** no server, no account, no export button, no sync —
+one tablet, one save, the same document the overworld already uses.
 
 **Sky and clock.** The island runs off the *same* day/night cycle as the overworld — same sun,
 same hour, same colours — so stepping through the portal never resets the time of day. Two
@@ -178,6 +179,8 @@ editing, no save.
 
 ACCEPT: ?isle shows the island with the camera orbiting on a rail, <=250k triangles and <=40
 draw calls (print scene.info.render to the page), and it loads in under 1.5 s on the tablet.
+The island adds NO lights and NO sky: it renders through the overworld's sun, hemisphere and fog,
+and at hour 22 it is moonlit blue lifted to about 30 % ambient rather than black.
 ```
 
 ### P2 — touch editing and the save slice
@@ -224,7 +227,8 @@ save.isle.visited. Leaving mid-anything never loses an edit.
 DO NOT: change the relic quest, the giant, or any overworld save key.
 
 ACCEPT: enter, break 5 blocks, leave, re-enter — all 5 are still broken and she stands where she
-left; ?debug still exposes __w on both sides.
+left; ?debug still exposes __w on both sides. Set hour 22, enter, and the island must be the same
+night as the clearing she left — no time reset and no second sun.
 ```
 
 ### P5 — polish, then pass 2
