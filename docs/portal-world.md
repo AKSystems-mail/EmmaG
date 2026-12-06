@@ -85,9 +85,15 @@ press, with the target outlined), tap an empty face to place the held block, a m
 precision smaller than a fingertip.
 
 **Save.** `save.isle = { edits: { "x,y,z": blockId }, cleared: [..], tools: [..], held: id }`,
-one sparse diff capped at 6,000 edits (~250 KB) — anything past the cap stops recording new
-places and says so in plain English. Unedited island = regenerated from the seed, so a fresh
+one sparse diff capped at 6,000 edits (**73 KB measured**, 12.4 bytes per edit) — anything past
+the cap stops recording new places and says so in plain English. Unedited island = regenerated from the seed, so a fresh
 save costs nothing.
+
+**Sky and clock.** The island runs off the *same* day/night cycle as the overworld — same sun,
+same hour, same colours — so stepping through the portal never resets the time of day. Two
+adjustments, both cheap: night on the island is moonlit blue lifted to ~30 % rather than black
+(a child should still be able to build at 8 pm), and the cave section is roofed, so the lantern
+still matters even at noon. No separate cycle, no time skip on entry.
 
 **The portal is two-way.** Walk back through and you are standing in the Dream Ring; `save.isle.visited`
 keeps both sides in sync. Same character, same HUD, same save document.
@@ -97,7 +103,7 @@ keeps both sides in sync. Same character, same HUD, same save document.
 ## 2. What is deliberately not in it
 
 No mobs, no survival, no hunger, no crafting grid (tools are unlocks, not recipes to solve), no
-day/night (the island uses the same sun), no inventory grid (a six-slot block palette), no
+*separate* day/night (it shares the overworld's, see §1), no inventory grid (a six-slot block palette), no
 multiplayer, no infinite world, no caves-with-ores beyond the crystal cave, no creative mode.
 
 Every one of those is in the bridgebench prompt and none of them is why a 7-year-old would walk
