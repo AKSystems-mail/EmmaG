@@ -3,7 +3,7 @@
   "short_name": "Emma Grace 2",
   "start_url": "/",
   "scope": "/",
-  "display": "fullscreen",
+  "display": "standalone",
   "orientation": "landscape",
   "background_color": "#0d1220",
   "theme_color": "#101c2e",

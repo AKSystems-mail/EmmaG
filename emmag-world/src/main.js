@@ -4,7 +4,7 @@ import { clone as skClone } from 'three/addons/utils/SkeletonUtils.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { makeProblem, stepLevel, MAX_LEVEL } from './math.js';
 import { Sound } from './audio.js';
-import { Lab } from './lab.js';
+// lab.js is parked (see the boot comment): nothing constructs it, so nothing imports it
 
 const $ = (s) => document.querySelector(s);
 const { clamp, lerp, smoothstep } = THREE.MathUtils;
@@ -3191,7 +3191,7 @@ function ensureDreams() {
   }
   ring.add(portal);
   bubble = glowBall(0xffe9a8, 0.4);
-  bubble.visible = false;
+  bubble.visible = (save.carry | 0) >= 0;   // reload mid-carry: she is still holding one
   scene.add(bubble);
 
   // the six sit in the starting region and the one beside it, not across the world,
@@ -7218,7 +7218,9 @@ function tick() {
   // pond the two differ -- her body pointing at Emma while she trots along the bank -- so
   // the paws she dropped were drawn across her own trail and looked pasted on sideways
   const fdx = fluffy.position.x - fWas.x, fdz = fluffy.position.z - fWas.z;
-  const yawWant = Math.hypot(fdx, fdz) > 1e-3 && fMoved > 0.01
+  // metres per second, not metres per frame: at 60 Hz a slow trot clears 0.01 m a frame,
+  // at 120 Hz the same trot clears half that and fell back to Emma's facing
+  const yawWant = fMoved / Math.max(dt, 1e-3) > 0.35 && Math.hypot(fdx, fdz) > 1e-3
     ? Math.atan2(fdx, fdz) : player.rotation.y;
   const fy = yawWant - fluffy.rotation.y;
   fluffy.rotation.y += (((fy + Math.PI * 3) % (Math.PI * 2)) - Math.PI) * Math.min(1, dt * 7);
@@ -7702,7 +7704,6 @@ if ('serviceWorker' in navigator) {
 if (DBG) window.__w = {
   pushOut, save, scene, camera,
   lab: () => lab,
-  labTest: () => lab.test(),
   fluffy: () => ({ sit: +catSit.toFixed(2), x: +fluffy.position.x.toFixed(2), z: +fluffy.position.z.toFixed(2),
     gap: +(fluffy.userData.gap || 0).toFixed(2), bank: !!iceWait, round: !!catRound }),
   rim: (on) => { let c = 0; scene.traverse((o) => { const mm = o.material; if (mm && mm.isMeshToonMaterial) { mm.userData.rim = on; mm.needsUpdate = true; c++; } }); return c; },
