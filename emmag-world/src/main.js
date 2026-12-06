@@ -3,7 +3,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { clone as skClone } from 'three/addons/utils/SkeletonUtils.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { makeProblem, stepLevel, MAX_LEVEL } from './math.js';
-import { makeIsle, B as ISLE_B, NAME as ISLE_NAME } from './isle.js';
+import { makeIsle, B as ISLE_B, NAME as ISLE_NAME, COL as ISLE_COL } from './isle.js';
 import { Sound } from './audio.js';
 import { portalGlow } from './portal.js';
 // lab.js is parked (see the boot comment): nothing constructs it, so nothing imports it
@@ -1490,6 +1490,17 @@ addEventListener('pointercancel', endDrag);
 
 // ---------------------------------------------------------------- sound + ui
 const sfx = new Sound();
+// island state lives up here so hud() can read it during module init (no TDZ)
+let isle = null, inIsle = false, isleReturn = null, isleMode = 0;
+
+// what she is holding, as a chip in the same row the meadow's counters use
+function paintHeld() {
+  const id = save.isle.held | 0;
+  resEl.style.display = '';
+  resEl.innerHTML = id
+    ? `<span><i class="dot" style="background:#${(ISLE_COL[id] || 0x888888).toString(16).padStart(6, '0')}"></i>${ISLE_NAME[id] || 'Block'}<small>in hand</small></span>`
+    : '';
+}
 const resEl = $('#res'), promptEl = $('#prompt'), actEl = $('#act'), toastEl = $('#toast');
 let toastT = 0;
 function toast(msg) {
@@ -1499,6 +1510,7 @@ function toast(msg) {
   toastT = setTimeout(() => toastEl.classList.remove('on'), 2600);
 }
 function hud() {
+  if (inIsle) { paintHeld(); return; }   // wood and spark mean nothing out there
   resEl.innerHTML = TYPES.map((k) => `<span><i class="dot ${k}"></i>${save.res[k]}<small>${LABEL[k]}</small></span>`).join('');
 }
 hud();
@@ -3987,8 +3999,9 @@ function updateNear() {
       near = { kind: 'isleDoor' };
       return;
     }
-    promptEl.hidden = false; actEl.hidden = false;
-    promptEl.textContent = isleMode ? `Putting back ${ISLE_NAME[save.isle.held] || 'a block'}` : 'Tap a block to clear it';
+    promptEl.hidden = !!save.isle.taught;    // taught once, then the BREAK/PLACE button is the whole story
+    actEl.hidden = false;
+    if (!save.isle.taught) promptEl.textContent = 'Tap a block to clear it';
     actEl.textContent = isleMode ? 'Place' : 'Break';
     near = { kind: 'isle' };
     return;
@@ -5693,7 +5706,7 @@ function leaveCave() {
 // The place the giant built while he slept. It is a second scene for the same
 // reason the caves are: nothing of the meadow has to be unloaded to walk into it,
 // and the meadow keeps its own sky while she is away.
-let isle = null, inIsle = false, isleReturn = null, isleMode = 0;
+
 const ISLE_FLAG = /[?&]isle\b/.test(location.search);
 const ISLE_CAP = 6000;                       // ~73 KB of save, measured
 
@@ -5715,7 +5728,7 @@ function enterIsle(from) {
     inIsle = true;
     $('#camp').hidden = true;
     $('#map').hidden = true;                 // the meadow's map would be a lie out here
-    resEl.style.display = 'none';            // wood and spark are meadow counters; nothing here spends them
+    paintHeld();                             // the row becomes "what is in her hand"
     isle.scene.add(player, fluffy);
     const h = isle.hub;
     player.position.set(h.x, isle.ground(h.x, h.z), h.z - 3);
@@ -5774,6 +5787,8 @@ function isleTap(cxp, cyp) {
     if (id === ISLE_B.crystal || id === ISLE_B.glow) { toast('That one is holding the island together.'); return; }
     isle.set(hit.x, hit.y, hit.z, 0);
     save.isle.held = id;                     // what she broke is what she can put back
+    save.isle.taught = 1;
+    paintHeld();
     sfx.gather(1);
     persist();
   } else {

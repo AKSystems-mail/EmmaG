@@ -19,7 +19,7 @@ export const NCH = S / CH;
 
 export const B = { air: 0, grass: 1, dirt: 2, log: 3, plank: 4, stone: 5, cobble: 6, sand: 7, brick: 8, leaves: 9, crystal: 10, bramble: 11, glow: 12 };
 export const NAME = { 1: 'Grass', 2: 'Earth', 3: 'Log', 4: 'Plank', 5: 'Stone', 6: 'Cobble', 7: 'Sand', 8: 'Brick', 9: 'Leaves', 10: 'Crystal', 11: 'Bramble', 12: 'Lantern' };
-const COL = {
+export const COL = {
   1: 0x7cb85a, 2: 0x8a6a46, 3: 0x563a24, 4: 0xc9a068, 5: 0xa8a8a0,
   6: 0x8e8e88, 7: 0xe4d5a6, 8: 0xd08a5a, 9: 0x4f9440, 10: 0xa8e6ff, 11: 0x3f6b32, 12: 0xffe2a0,
 };
