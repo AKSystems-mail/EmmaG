@@ -45,13 +45,14 @@ assert(isle !== meadow, 'theme did not switch');
 assert(isle.root !== meadow.root && isle.beat !== meadow.beat, 'island sounds the same');
 assert(isle.chords[0][0] === 0 && isle.pent[0] === 0, 'island does not start on its tonic');
 assert(s.beat === 0, 'beat not reset on theme change');
-assert(ramps.length === 3, `air bed did not ramp on theme change (${ramps.length})`);
+assert(ramps.length === 0, `something still ramps a noise bed on theme change (${ramps.length})`);   // the breeze is gone for good
 assert(beat0 === meadow.beat, 'schedule used the wrong tempo');
 s.setTheme('nope');
 assert(s.theme === 'isle', 'unknown theme accepted');
 s.setTheme('meadow');
 assert(s.th === meadow, 'did not switch back');
 
+clearInterval(s.timer);          // the beat scheduler is a timer: without this node never exits
 console.log('audio checks passed');
 
 function assert(ok, msg) { if (!ok) { console.error('FAIL:', msg); process.exit(1); } }
