@@ -2980,7 +2980,7 @@ const DREAM_LINES = [
   'That one was of you, little one.',
 ];
 const DREAMS = [
-  { name: 'a leaf',       rx: 0,  rz: 1,  col: 0xb9ee8a, need: null },
+  { name: 'a leaf',       rx: 0,  rz: 1,  col: 0xa0d875, need: null },
   { name: 'a log',        rx: 1,  rz: 0,  col: 0xd8b27a, need: ['wood', 4] },
   { name: 'a feather',    rx: 1,  rz: 1,  col: 0xf6e7c8, need: ['bloom', 3] },
   { name: 'a crystal',    rx: -1, rz: 1,  col: 0xa8e6ff, need: ['spark', 2] },
@@ -2999,7 +2999,7 @@ const RELIC_SHAPES = [
   () => new THREE.TorusKnotGeometry(0.34, 0.12, 48, 5),
 ];
 const DREAM_SOCKETS = 7;
-let dreamSites = [], ringAt = null, ringGrp = null, doorMesh = null, bubble = null, doorOpen = false;
+let dreamSites = [], ringAt = null, ringGrp = null, doorMesh = null, carryRing = null, doorOpen = false;
 
 // Real relic models, made in relics/*.py. Two materials each — the dream colour
 // and a gold detail — so they cannot be merged into one geometry like the world
@@ -3190,9 +3190,17 @@ function ensureDreams() {
     portal.add(cst);
   }
   ring.add(portal);
-  bubble = glowBall(0xffe9a8, 0.4);
-  bubble.visible = (save.carry | 0) >= 0;   // reload mid-carry: she is still holding one
-  scene.add(bubble);
+  // a ring on the ground, not an orb over her head. An orb at 1.6 m sat in the middle of
+  // a 1 m child's silhouette and read as a floating lamp; flat on the floor it reads at a
+  // glance from the chase camera and can never clip her. Colour = the dream she is holding
+  carryRing = new THREE.Mesh(new THREE.RingGeometry(0.56, 0.8, 28),
+    new THREE.MeshBasicMaterial({ color: 0xffe9a8, transparent: true, opacity: 0.5,
+      depthWrite: false, side: THREE.DoubleSide }));
+  carryRing.rotation.x = -Math.PI / 2;
+  carryRing.renderOrder = 2;                 // over the ground, under everything else
+  carryRing.visible = (save.carry | 0) >= 0; // reload mid-carry: she is still holding one
+  if (carryRing.visible) carryRing.material.color.setHex(DREAMS[save.carry | 0].col);
+  scene.add(carryRing);
 
   // the six sit in the starting region and the one beside it, not across the world,
   // so a walk is a minute and never more. Offsets are fixed, so they never move.
@@ -3299,9 +3307,10 @@ function dreamTick(t) {
     g.rotation.y = t * 0.28 + g.position.x;
     g.position.y = 1.15 + Math.sin(t * 1.3 + g.position.z) * 0.05;
   }
-  if (bubble.visible) {
-    bubble.position.set(player.position.x, player.position.y + 1.6 + Math.sin(t * 2.4) * 0.08, player.position.z);
-    bubble.rotation.y = t * 1.5;
+  if (carryRing.visible) {
+    carryRing.position.set(player.position.x, player.position.y + 0.04, player.position.z);
+    carryRing.rotation.z = t * 1.2;                                   // slow turn, so it is not a decal
+    carryRing.material.opacity = 0.42 + Math.sin(t * 2.4) * 0.1;      // breathing, like the giant's
   }
   // shut: three faint rings slowly turning, so it reads as waiting rather than broken.
   // open: they speed up and turn against each other, which is the swirl in the reference.
@@ -3318,7 +3327,8 @@ function dreamTick(t) {
 function liftDream(s) {
   s.taken = true; s.g.visible = false;
   save.carry = s.i; persist();
-  bubble.visible = true;
+  carryRing.material.color.setHex(s.col);
+  carryRing.visible = true;
   burst(s.g.position.clone().setY(1.2), s.col, 26, 3.4);
   sfx.chime();
   if (ringGrp) ringGrp.visible = true;
@@ -3347,7 +3357,7 @@ function placeDream() {
   const i = dreamCarry();
   if (i < 0) return;
   save.placed.push(i); save.carry = -1; persist();
-  bubble.visible = false;
+  carryRing.visible = false;
   burst(new THREE.Vector3(ringAt.x, 1.6, ringAt.z), 0xffe9a8, 34, 4);
   sfx.restore();
   dreamGlow();
