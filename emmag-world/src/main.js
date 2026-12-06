@@ -5710,25 +5710,26 @@ function ensureIsle() {
   return isle;
 }
 
-function enterIsle(from) {
+function enterIsle(from, at0) {
   if (inIsle) return;
   ensureIsle();
   isleReturn = from || { x: player.position.x, z: player.position.z, ry: player.rotation.y };
   $('#fade').classList.add('on');
   promptEl.hidden = true; actEl.hidden = true; near = null;
-  sfx.blip(240, 0.6, 'sine', 0.12);
+  sfx.portal();
   setTimeout(() => {
     inIsle = true;
     $('#camp').hidden = true;
     $('#map').hidden = true;                 // the meadow's map would be a lie out here
     paintHeld();                             // the row becomes "what is in her hand"
     isle.scene.add(player, fluffy);
-    const h = isle.hub;
-    player.position.set(h.x, isle.ground(h.x, h.z), h.z - 3);
-    player.rotation.y = Math.PI;
+    const h = isle.hub, at = Array.isArray(at0) ? { x: at0[0], z: at0[1], ry: at0[2] } : null;
+    player.position.set(at ? at.x : h.x, isle.ground(at ? at.x : h.x, at ? at.z : h.z - 3), at ? at.z : h.z - 3);
+    player.rotation.y = at ? at.ry : Math.PI;
     bridgeY = player.position.y;
     fluffy.position.set(h.x + 1.2, bridgeY, h.z - 2);
-    camYaw = Math.PI; camNear = 9.6;
+    camYaw = player.rotation.y + Math.PI; camNear = 9.6;
+    save.isle.at = [player.position.x, player.position.z, player.rotation.y];
     save.isle.on = true;
     persist();
     sfx.setTheme('isle');
@@ -5741,6 +5742,7 @@ function enterIsle(from) {
 function leaveIsle() {
   if (!inIsle) return;
   $('#fade').classList.add('on');
+  sfx.portal(true);
   setTimeout(() => {
     scene.add(player, fluffy);
     inIsle = false;
@@ -7598,7 +7600,15 @@ function tick() {
   if ((skyAcc += dt) > 5) { skyAcc = 0; updateSky(); }
   placeSky();
   if ((mapAcc += dt) > 0.18) { mapAcc = 0; drawMap(); }
-  if ((saveAcc += dt) > 3) { saveAcc = 0; if (!inCave && !inIsle) { save.x = player.position.x; save.z = player.position.z; persist(); } }
+  // one 3-second writer for both worlds: the meadow's spot, or her spot out on the island
+  if ((saveAcc += dt) > 3) {
+    saveAcc = 0;
+    if (!inCave) {
+      if (inIsle) save.isle.at = [player.position.x, player.position.z, player.rotation.y];
+      else { save.x = player.position.x; save.z = player.position.z; }
+      persist();
+    }
+  }
 
   if (!inCave && t - (window.__lastReg || 0) > 0.5) {
     window.__lastReg = t;
@@ -7806,6 +7816,8 @@ if (ISLE_FLAG) {
   save.placed = [0, 1, 2, 3, 4, 5, 6]; doorOpen = true;
   setTimeout(() => enterIsle({ x: 45, z: 71, ry: 0 }), 500);
 }
+// a reload or a slept tablet comes back to the island, where she was, not to the meadow
+else if (save.isle.on) setTimeout(() => enterIsle({ x: 45, z: 71, ry: 0 }, save.isle.at), 500);
 refreshChunks(player.position.x, player.position.z, true);
 ensureRegion(Math.floor(player.position.x / R), Math.floor(player.position.z / R));
 // the puzzle hall is parked, not deleted: lab.js stays for the word-tile game

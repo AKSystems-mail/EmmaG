@@ -174,4 +174,9 @@ export class Sound {
   restore() { [0, 7, 12, 16].forEach((s) => this.blip(hz(s), 1.6, 'sine', 0.1)); }
   chime() { [12, 16, 19].forEach((s, i) => setTimeout(() => this.blip(hz(s), 1.2, 'sine', 0.09), i * 140)); }
   oops() { this.blip(hz(-5), 0.3, 'sine', 0.12); }
+  // the way through: a soft whoosh and three rising notes going in, falling coming back
+  portal(back = false) {
+    this.noise(0.4, back ? 380 : 900, 0.9, 0.09);
+    [0, 5, 9].forEach((s, i) => setTimeout(() => this.blip(hz(s + (back ? 0 : 12)), 0.3, 'sine', 0.11), i * 80));
+  }
 }
