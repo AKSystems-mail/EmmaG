@@ -276,9 +276,10 @@ The 96x96 island is a walkthrough, not the shipped one. Settled in conversation:
   channel and seen how clearing, the seven gates, the door and the day/night hand fit together.
 - **Then 10x.** Not before. The size target is the merge gate: the final island must be at least
   ten times the current 96x96x16, and it merges to `main` only after that. (Already in memory.)
-- **It opens in spring.** The portal island becomes reachable when the overworld's winter turns to
-  spring — so the ending cannot be seen until then, and the wait is part of the story, not a gate
-  to explain. Winter: the ring is there, the way through is not.
+- **It opens in spring, and in winter it does not exist.** Not a locked door, not a refused
+  prompt: `doorOpen` is false all winter, so there is no surface, no light and no prompt at the
+  ring. Nothing to explain, nothing to rattle. `?season=winter` reproduces it, `?season=spring`
+  and `?debug`/`?portal` open it for testing.
 - **7/7 ends with the giant.** He is asleep in the hub from the first minute; opening all seven
   gates is what wakes him. `giant_lotus.glb` already exists. Options considered and why A won are
   in the transcript: the ending is a face, not a score, and it costs one loader call and a rotation.

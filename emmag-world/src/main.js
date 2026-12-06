@@ -3026,6 +3026,13 @@ let dreamSites = [], ringAt = null, ringGrp = null, carryRing = null, doorOpen =
 // a test door: with ?debug (or ?portal) the ring is open from the first second, so the
 // island can be walked without seven dreams first. The real game still earns it.
 const PORTAL_TEST = /[?&](portal|debug)\b/.test(location.search);
+// in winter the way through does not exist at all: no light, no prompt, nothing to refuse.
+// it is not a lock she can rattle, it is simply not there yet.
+// ?season=spring is already a preview flag, and ?debug/?portal are the test paths.
+// ?season=winter wins over the test flag, so the winter build can actually be tested
+const PORTAL_SEASON = new URLSearchParams(location.search).has('season')
+  ? SEASON !== 'winter'
+  : SEASON !== 'winter' || PORTAL_TEST;
 
 // Real relic models, made in relics/*.py. Two materials each — the dream colour
 // and a gold detail — so they cannot be merged into one geometry like the world
@@ -3262,7 +3269,7 @@ function ensureDreams() {
     swapRelic(i);   // the model may have landed before the ring did
     g.visible = !dreamSites[i].taken;
   });
-  doorOpen = PORTAL_TEST || (dreamsHome() >= DREAM_SOCKETS && !!(giant && giant.awake));
+  doorOpen = PORTAL_SEASON && (PORTAL_TEST || (dreamsHome() >= DREAM_SOCKETS && !!(giant && giant.awake)));
   // an open door has to be findable: hidden until the first dream was a dead end, because
   // the way to the island is the ring itself
   ring.visible = doorOpen || save.carry >= 0 || save.placed.length > 0;
@@ -3380,6 +3387,7 @@ function placeDream() {
 }
 
 function doorCheck() {
+  if (!PORTAL_SEASON) return;   // the next frame after winter lets go opens it on its own
   if (doorOpen || dreamsHome() < DREAM_SOCKETS) return;
   if (!giant || !giant.awake) { logJournal('The ring is full of dreams and still shut. The giant is asleep.'); return; }
   doorOpen = true;
