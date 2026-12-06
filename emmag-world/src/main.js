@@ -3008,6 +3008,9 @@ const RELIC_SHAPES = [
 ];
 const DREAM_SOCKETS = 7;
 let dreamSites = [], ringAt = null, ringGrp = null, doorMesh = null, carryRing = null, doorOpen = false;
+// a test door: with ?debug (or ?portal) the ring is open from the first second, so the
+// island can be walked without seven dreams first. The real game still earns it.
+const PORTAL_TEST = /[?&](portal|debug)\b/.test(location.search);
 
 // Real relic models, made in relics/*.py. Two materials each — the dream colour
 // and a gold detail — so they cannot be merged into one geometry like the world
@@ -3150,7 +3153,7 @@ function ensureDreams() {
   ringGrp = ring;
   // the stone circle is not a landmark she can see from the start: it only turns up
   // once there is a dream in her hands to put in it
-  ring.visible = save.carry >= 0 || save.placed.length > 0;
+  // visibility is set at the end of ensureDreams, once doorOpen is known
   scene.add(ring);
   new GLTFLoader().load('/models/rock_flat.glb', (m) => {
     for (let i = 0; i < DREAM_SOCKETS; i++) {
@@ -3256,7 +3259,10 @@ function ensureDreams() {
     swapRelic(i);   // the model may have landed before the ring did
     g.visible = !dreamSites[i].taken;
   });
-  doorOpen = dreamsHome() >= DREAM_SOCKETS && !!(giant && giant.awake);
+  doorOpen = PORTAL_TEST || (dreamsHome() >= DREAM_SOCKETS && !!(giant && giant.awake));
+  // an open door has to be findable: hidden until the first dream was a dead end, because
+  // the way to the island is the ring itself
+  ring.visible = doorOpen || save.carry >= 0 || save.placed.length > 0;
   if (doorOpen) doorMesh.material.opacity = 0.5;
 }
 
@@ -3396,6 +3402,7 @@ function doorTap() {
 function dreamNext() {
   if (!ringAt) return null;
   if (dreamCarry() >= 0) return { label: 'Take the dream to the Dream Ring', x: ringAt.x, z: ringAt.z, ready: true };
+  if (PORTAL_TEST) return { label: 'Step through the portal', x: ringAt.x, z: ringAt.z, ready: true };
   const s = dreamSites.find((q) => !q.taken);
   if (!s) return { label: doorOpen ? 'Step through the portal' : 'The portal waits', x: ringAt.x, z: ringAt.z, ready: doorOpen };
   return { label: `Find the dream of ${s.name}`, x: s.g.position.x, z: s.g.position.z, ready: false };
