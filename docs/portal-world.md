@@ -123,22 +123,13 @@ through the portal.
 
 ---
 
-## 4. Gaps that need your call
+## 4. Resolved (A.K., 2026-12-05)
 
-Only three, and each changes what gets built first:
-
-- **G1 — Is the island the destination or the vehicle?** If it is a place to keep playing in
-  (free building at the end), the workshop and the chest matter most. If it is a corridor to a
-  final scene, the last beat should be arriving at the giant's original workbench with all
-  seven sections lit. *Default: both — the workshop is the final section, so the reward for
-  clearing is the place to build.*
-- **G2 — Wording and theme names.** Grove / Timber / Quarry / Cave / Crossing / Sky / Workshop
-  are mine. She will read them on the HUD. Want her to name them?
-- **G3 — Does anything come back with her?** Right now nothing does: clearing a section grants a
-  tool that only works on the island. If she should carry a crystal home to the overworld, that
-  is a save-side change and worth doing once, early.
-
----
+- **G1 — destination or corridor:** both. The workshop is the last section, so clearing the island
+  earns the place to build in.
+- **G2 — who names the sections:** mine stand. Grove, Timber, Quarry, Cave, Crossing, Sky, Workshop.
+- **G3 — what comes back:** nothing. Tools only work on the island; no crystal, no carried
+  materials. Keeps the two saves cleanly separate and costs nothing later if that changes.
 
 ## 5. The prompt series (ready to paste)
 
