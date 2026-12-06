@@ -16,11 +16,11 @@ export const H = 16;        // how deep the world goes, underground included
 export const CH = 16;       // chunk width -> 6 x 6 = 36 draw calls at most
 export const NCH = S / CH;
 
-export const B = { air: 0, grass: 1, dirt: 2, log: 3, plank: 4, stone: 5, cobble: 6, sand: 7, leaves: 9, crystal: 10, bramble: 11, glow: 12 };
-export const NAME = { 1: 'Grass', 2: 'Earth', 3: 'Log', 4: 'Plank', 5: 'Stone', 6: 'Cobble', 7: 'Sand', 9: 'Leaves', 10: 'Crystal', 11: 'Bramble', 12: 'Lantern' };
+export const B = { air: 0, grass: 1, dirt: 2, log: 3, plank: 4, stone: 5, cobble: 6, sand: 7, brick: 8, leaves: 9, crystal: 10, bramble: 11, glow: 12 };
+export const NAME = { 1: 'Grass', 2: 'Earth', 3: 'Log', 4: 'Plank', 5: 'Stone', 6: 'Cobble', 7: 'Sand', 8: 'Brick', 9: 'Leaves', 10: 'Crystal', 11: 'Bramble', 12: 'Lantern' };
 const COL = {
   1: 0x7cb85a, 2: 0x8a6a46, 3: 0x563a24, 4: 0xc9a068, 5: 0xa8a8a0,
-  6: 0x8e8e88, 7: 0xe4d5a6, 9: 0x4f9440, 10: 0xa8e6ff, 11: 0x3f6b32, 12: 0xffe2a0,
+  6: 0x8e8e88, 7: 0xe4d5a6, 8: 0xd08a5a, 9: 0x4f9440, 10: 0xa8e6ff, 11: 0x3f6b32, 12: 0xffe2a0,
 };
 // the seven relics, in ring order: each pad is dressed in its relic's colour
 const RELIC_COL = [0xa0d875, 0xd8b27a, 0xc9d4e6, 0xa8e6ff, 0xffd76e, 0xf6e7c8, 0xffc46b];
@@ -117,7 +117,7 @@ export function makeIsle(seed = 1, edits = {}) {
   // piece of the island this was
   pads.forEach((p, i) => {
     const base = hm[p.z * S + p.x] > 0 ? hm[p.z * S + p.x] : 5 + lift[i];
-    const top = [B.grass, B.log, B.stone, B.crystal, B.plank, B.sand, B.plank][i];
+    const top = [B.grass, B.log, B.stone, B.crystal, B.plank, B.sand, B.brick][i]   // brick is the workshop floor;
     for (let x = p.x - padR; x <= p.x + padR; x++) for (let z = p.z - padR; z <= p.z + padR; z++) {
       if (!inside(x, z) || Math.hypot(x - p.x, z - p.z) > padR) continue;
       put(x, surfaceTop(x, z) - 1, z, top);
@@ -211,10 +211,13 @@ export function makeIsle(seed = 1, edits = {}) {
   // the sea and the rim of the world are walls, not floors: she cannot swim yet, so
   // the shoreline is where the island ends. A wall she cannot see is kinder than a
   // metre of water she cannot get out of.
+  // a column she has touched keeps its real height even if it is low, or digging a
+  // hole three deep would turn her own hole into a wall and shove her out of it
+  const dug = new Set();
   const topOf = (bx, bz) => {
     if (!inside(bx, bz)) return 8;
-    const t = cols[bz * S + bx];
-    return t <= WATER_Y ? 8 : t;
+    const k = bz * S + bx, t = cols[k];
+    return t <= WATER_Y && !dug.has(k) ? 8 : t;
   };
   const ground = (x, z) => topOf(Math.floor(x), Math.floor(z));
   function pushOut(x, z, py) {
@@ -224,7 +227,10 @@ export function makeIsle(seed = 1, edits = {}) {
       const z0 = Math.floor(z - BODY), z1 = Math.floor(z + BODY);
       for (let bx = x0; bx <= x1; bx++) for (let bz = z0; bz <= z1; bz++) {
         const t = topOf(bx, bz);
-        if (t <= py + STEP) continue;
+        // bramble and leaves are never a step up: a wall she can walk over is a gate
+        // she never has to clear, and the overgrowth is the only gate in the game
+        const top = at(bx, t - 1, bz);
+        if (t <= py + STEP && top !== B.bramble && top !== B.leaves) continue;
         const ox = Math.min(x + BODY - bx, bx + 1 - (x - BODY));
         const oz = Math.min(z + BODY - bz, bz + 1 - (z - BODY));
         if (ox < oz) x += (x < bx + 0.5 ? -1 : 1) * ox;
@@ -348,6 +354,7 @@ export function makeIsle(seed = 1, edits = {}) {
     const was = at(x, y, z);
     if (was === id) return false;
     put(x, y, z, id);
+    dug.add(z * S + x);
     recalc();
     rebuild(Math.floor(x / CH) + Math.floor(z / CH) * NCH);
     // a block on a chunk seam shows its neighbour's hole, so the neighbour goes too

@@ -87,7 +87,8 @@ function canWalk(isle, x0, z0, dx, dz, len) {
     for (let bx = Math.floor(x - 0.36); bx <= Math.floor(x + 0.36); bx++)
       for (let bz = Math.floor(z - 0.36); bz <= Math.floor(z + 0.36); bz++) {
         const ty = isle.topOf(bx, bz);
-        if (ty > py + 1.05) blocked = true;
+        const top = isle.at(bx, ty - 1, bz);
+        if (ty > py + 1.05 || top === 11 || top === 9) blocked = true;   // 11 bramble, 9 leaves
         else if (ty > best) best = ty;
       }
     if (blocked) return { blocked: true, at: +t.toFixed(1), y: py };
@@ -118,4 +119,14 @@ const afterClear = canWalk(i4, i4.hub.x, i4.hub.z, l0.dx, l0.dz, l0.d - 1);
 console.log('after clearing the workshop way:', JSON.stringify(afterClear));
 if (afterClear.blocked) throw new Error('clearing the overgrowth did not open the way');
 
+// a hole she digs stays a hole: three blocks out and the column must not become a wall
+const i5 = makeIsle(1234, {});
+for (let k = 0; k < 3; k++) i5.set(48, 4 - k, 52, 0);
+const hole = i5.ground(48, 52);
+if (hole !== 2) throw new Error(`dug hole reports ${hole}, expected 2`);
+// one bramble block is a wall, not a one-block step: otherwise she climbs the gate
+const i6 = makeIsle(1234, {});
+i6.set(48, i6.topOf(48, 52), 52, 11);
+const [qx, qz] = i6.pushOut(48.5, 52.6, 5);
+if (Math.hypot(qx - 48.5, qz - 52.6) < 0.01) throw new Error('a single bramble block did not stop her');
 console.log('OK');

@@ -137,6 +137,14 @@ through the portal.
 - **G2 — who names the sections:** mine stand. Grove, Timber, Quarry, Cave, Crossing, Sky, Workshop.
 - **G3 — what comes back:** nothing. Tools only work on the island; no crystal, no carried
   materials. Keeps the two saves cleanly separate and costs nothing later if that changes.
+- **G4 — the portal direction (A.K., 2026-12-06):** a two-way door, always open. She walks to a
+  doorway of light on the hub and taps it to go home; coming back lands her on the hub where she
+  left. Nothing is lost by leaving, nothing is locked behind her, and the door is built from glow
+  blocks so it cannot be broken or paved over. No menu, no "exit" to remember.
+- **G5 — the block set (A.K., 2026-12-06):** twelve blocks, ten she can pick up. Crystal and glow
+  are fixed scenery ("holding the island together") and refuse every tap. The other ten — grass,
+  earth, log, plank, stone, cobble, sand, brick, leaves, bramble — can be broken and placed. Brick
+  (id 8) is the workshop floor, so the last section is the giant's own masonry.
 
 ## 5. The prompt series (ready to paste)
 
