@@ -3020,7 +3020,7 @@ const RELIC_SHAPES = [
   () => new THREE.TorusKnotGeometry(0.34, 0.12, 48, 5),
 ];
 const DREAM_SOCKETS = 7;
-let dreamSites = [], ringAt = null, ringGrp = null, doorMesh = null, carryRing = null, doorOpen = false;
+let dreamSites = [], ringAt = null, ringGrp = null, carryRing = null, doorOpen = false;
 // a test door: with ?debug (or ?portal) the ring is open from the first second, so the
 // island can be walked without seven dreams first. The real game still earns it.
 const PORTAL_TEST = /[?&](portal|debug)\b/.test(location.search);
@@ -3186,16 +3186,11 @@ function ensureDreams() {
   rim.rotation.x = -Math.PI / 2;
   rim.castShadow = true; rim.receiveShadow = true;
   portal.add(rim);
-  doorMesh = new THREE.Mesh(new THREE.CircleGeometry(2.35, 30),
-    new THREE.MeshBasicMaterial({ color: 0x9fefff, transparent: true, opacity: 0, side: THREE.DoubleSide,
-      depthWrite: false, blending: THREE.AdditiveBlending }));
-  doorMesh.rotation.x = -Math.PI / 2;
-  doorMesh.position.y = -0.04;
-  portal.add(doorMesh);
+  // the pool's surface comes from portalGlow(): one renderer for both portals
   // three rings turning against each other with dots of light climbing out: the swirl
   meadowGlow = portalGlow(0x7ff0ff, { r: 2.1, n: 18, flat: true, h: 2.6 });
   portal.add(meadowGlow.group);
-  portalLight = new THREE.PointLight(0x7ff0ff, 0, 14);
+  portalLight = new THREE.PointLight(0x7ff0ff, 0, 9);
   portalLight.position.y = 0.8;
   portal.add(portalLight);
   for (let i = 0; i < 4; i++) {
@@ -3269,7 +3264,6 @@ function ensureDreams() {
   // an open door has to be findable: hidden until the first dream was a dead end, because
   // the way to the island is the ring itself
   ring.visible = doorOpen || save.carry >= 0 || save.placed.length > 0;
-  if (doorOpen) doorMesh.material.opacity = 0.5;
 }
 
 // a placed dream does not just light a lamp: it floats on its slab and turns, so the
@@ -3335,8 +3329,7 @@ function dreamTick(t) {
   // shut: three faint rings slowly turning, so it reads as waiting rather than broken.
   // open: they speed up and turn against each other, which is the swirl in the reference.
   if (meadowGlow) meadowGlow.tick(t, doorOpen);
-  if (portalLight) portalLight.intensity += ((doorOpen ? 2.4 + Math.sin(t * 3.1) * 0.5 : 0) - portalLight.intensity) * 0.06;
-  if (doorOpen && doorMesh.material.opacity < 0.5) doorMesh.material.opacity += 0.01;
+  if (portalLight) portalLight.intensity += ((doorOpen ? 0.9 + Math.sin(t * 3.1) * 0.2 : 0) - portalLight.intensity) * 0.06;
 }
 
 function liftDream(s) {
@@ -4255,7 +4248,7 @@ function updateSky() {
   scene.fog.color.copy(skyCol);
   const hi = hillAt(player.position.x, player.position.z);
   scene.fog.far = 135 + Math.min(110, hi * 26);
-  scene.fog.near = 38 + Math.min(50, hi * 10);
+  scene.fog.near = 60 + Math.min(30, hi * 8);   // 38 m put a pale film over the near field; the island already sits at 60
   skyBot.copy(skyCol).lerp(cWarm, warm * 0.35);
   skyTop.copy(cNight).lerp(cDay, day).multiplyScalar(0.55);
   skyDome.position.copy(camera.position);

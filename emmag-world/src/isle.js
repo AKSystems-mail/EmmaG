@@ -273,7 +273,10 @@ export function makeIsle(seed = 1, edits = {}) {
   const scene = new THREE.Scene();
   // the doorway gets the same swirl as his circle: rings standing in the opening and dots
   // of light climbing out, so the way home is the brightest thing on the hub
-  const doorGlow = portalGlow(0xfff0c8, { r: 1.35, n: 14, flat: false, h: 2.4 });
+  const doorGlow = portalGlow(0x7ff0ff, { r: 1.5, n: 18, flat: false, h: 2.4 });   // same colour and dot count as the meadow's
+  const doorLight = new THREE.PointLight(0x7ff0ff, 0.9, 8);
+  doorLight.position.set(door.x + 0.5, door.y + 1.4, door.z + 1.2);
+  scene.add(doorLight);
   doorGlow.group.position.set(door.x + 0.5, door.y + 1.5, door.z + 0.5);   // centred in the 3-tall opening
   scene.add(doorGlow.group);
   scene.background = new THREE.Color(0x9ec6d8);

@@ -26,12 +26,19 @@ export function portalGlow(color = 0x9fefff, { r = 2.2, n = 18, flat = true, h =
   const group = new THREE.Group();
   const rings = [0.52, 0.76, 1].map((f, k) => {
     const m = new THREE.Mesh(new THREE.TorusGeometry(r * f, 0.045, 3, 28),
-      new THREE.MeshBasicMaterial({ color: k === 1 ? 0xffffff : color, transparent: true,
+      new THREE.MeshBasicMaterial({ color, transparent: true,      // one colour: white rings clip to
         opacity: 0.1, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
     if (flat) { m.rotation.x = -Math.PI / 2; m.position.y = 0.03 * (k + 1); }
     group.add(m);
     return m;
   });
+
+  // the surface of the portal: without it the rings float in nothing
+  const plate = new THREE.Mesh(new THREE.CircleGeometry(r * 0.94, 26),
+    new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0, depthWrite: false,
+      side: THREE.DoubleSide, blending: THREE.AdditiveBlending }));
+  if (flat) { plate.rotation.x = -Math.PI / 2; plate.position.y = 0.02; }
+  group.add(plate);
 
   const geo = new THREE.BufferGeometry();
   const pos = new Float32Array(n * 3), col = new Float32Array(n * 3), ph = [];
@@ -49,8 +56,9 @@ export function portalGlow(color = 0x9fefff, { r = 2.2, n = 18, flat = true, h =
     tick(t, open = true) {
       rings.forEach((m, k) => {
         m.rotation.z = t * (k % 2 ? -1 : 1) * (open ? 1 + k * 0.6 : 0.15);
-        m.material.opacity += ((open ? 0.5 : 0.08) - m.material.opacity) * 0.05;
+        m.material.opacity += ((open ? 0.26 : 0.06) - m.material.opacity) * 0.05;
       });
+      plate.material.opacity += ((open ? 0.17 : 0.03) - plate.material.opacity) * 0.05;
       for (let i = 0; i < n; i++) {
         const p = (t * 0.22 + ph[i]) % 1;                      // 0 at the rim, 1 at the top
         const a = p * Math.PI * 2 * 1.3 + ph[i] * 7;
