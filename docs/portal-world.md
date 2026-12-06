@@ -267,3 +267,24 @@ Carried over from the earlier doc, unchanged because they were the part all thre
 - She never opens the portal twice → the problem is the overworld, not the island.
 - Every edit she makes is a hole rather than a structure → she wants to dig, not build; lean the
   sections toward tunnels and caves and stop writing building puzzles.
+
+## 7. After the test island (A.K., 2026-12-06)
+
+The 96x96 island is a walkthrough, not the shipped one. Settled in conversation:
+
+- **He walks it first.** Nothing is expanded until A.K. has played the whole loop on the lab
+  channel and seen how clearing, the seven gates, the door and the day/night hand fit together.
+- **Then 10x.** Not before. The size target is the merge gate: the final island must be at least
+  ten times the current 96x96x16, and it merges to `main` only after that. (Already in memory.)
+- **It opens in spring.** The portal island becomes reachable when the overworld's winter turns to
+  spring — so the ending cannot be seen until then, and the wait is part of the story, not a gate
+  to explain. Winter: the ring is there, the way through is not.
+- **7/7 ends with the giant.** He is asleep in the hub from the first minute; opening all seven
+  gates is what wakes him. `giant_lotus.glb` already exists. Options considered and why A won are
+  in the transcript: the ending is a face, not a score, and it costs one loader call and a rotation.
+- **The chest hinges open in the same moment** (`cache_chest.glb`) so there is something physical
+  to touch at the end, not just a line of dialogue.
+- **The new stone giant goals land with the 10x build**, hung on the same seven-gate counter the
+  island already counts today.
+- **She starts clean at Christmas** — a new phone, so no save migration is owed for any of this.
+  Goals, play-as-Fluffy and the island all arrive together on a fresh save.
