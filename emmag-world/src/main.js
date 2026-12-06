@@ -5784,7 +5784,7 @@ function isleTap(cxp, cyp) {
   if (!isleMode) {
     const id = isle.at(hit.x, hit.y, hit.z);
     if (hit.y === 0) { toast('That is the bottom of the world.'); return; }
-    if (id === ISLE_B.crystal || id === ISLE_B.glow) { toast('That one is holding the island together.'); return; }
+    if (id === ISLE_B.crystal || id === ISLE_B.glow) { toast('Crystal and lantern hold the island up. They stay.');   // names both, so the rule reads as a rule return; }
     isle.set(hit.x, hit.y, hit.z, 0);
     save.isle.held = id;                     // what she broke is what she can put back
     save.isle.taught = 1;
