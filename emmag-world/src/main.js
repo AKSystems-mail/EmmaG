@@ -3971,6 +3971,8 @@ function interact() {
     hud(); persist();
   } else if (near.kind === 'dream') {
     takeDream(near.d);
+  } else if (near.kind === 'isleDoor') {
+    leaveIsle();                               // the door is two-way: nothing is left behind
   } else if (near.kind === 'isle') {
     isleToggle();
   } else if (near.kind === 'ring') {
@@ -3981,6 +3983,14 @@ function interact() {
 function updateNear() {
   if (lab && lab.cur) { near = null; promptEl.hidden = true; actEl.hidden = true; return; }
   if (inIsle) {
+    const dr = isle.door;
+    if (dr && Math.hypot(player.position.x - (dr.x + 0.5), player.position.z - (dr.z + 0.5)) < 2.2) {
+      promptEl.hidden = false; actEl.hidden = false;
+      promptEl.textContent = 'The way home';
+      actEl.textContent = 'Go home';
+      near = { kind: 'isleDoor' };
+      return;
+    }
     promptEl.hidden = false; actEl.hidden = false;
     promptEl.textContent = isleMode ? `Putting back ${ISLE_NAME[save.isle.held] || 'a block'}` : 'Tap a block to clear it';
     actEl.textContent = isleMode ? 'Place' : 'Break';

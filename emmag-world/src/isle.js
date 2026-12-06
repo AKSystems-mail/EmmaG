@@ -135,6 +135,16 @@ export function makeIsle(seed = 1, edits = {}) {
     if (i === 0) put(ox, oy, oz, B.leaves);
   });
 
+  // the way home. Three wide, four tall, unbreakable like crystal and glow,
+  // because a door she can knock down is a door she can lose
+  const door = { x: Math.round(cx), z: Math.round(cz) - 9 };
+  {
+    const dy = surfaceTop(door.x, door.z);
+    door.y = dy;
+    for (let k = 0; k < 3; k++) { put(door.x - 2, dy + k, door.z, B.glow); put(door.x + 2, dy + k, door.z, B.glow); }
+    for (let dx = -2; dx <= 2; dx++) put(door.x + dx, dy + 3, door.z, B.glow);   // three wide: unmistakable from across the hub
+  }
+
   function tree(x, h, z, sd) {
     const th = 5 + Math.round(hash(x, 0, z, sd) * 2);
     for (let y = 0; y < th; y++) put(x, h + y, z, B.log);
@@ -356,6 +366,7 @@ export function makeIsle(seed = 1, edits = {}) {
   return {
     scene, set, ray, ground, pushOut, recalc, at, topOf, WATER_Y,
     hub: { x: cx + 0.5, z: cz + 0.5 },
+    door,
     pads, SECTION,
     edits, editCount: () => Object.keys(edits).length,
     stats: () => {
