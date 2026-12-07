@@ -1,79 +1,84 @@
 {
- "cards": [
-  {
-   "id": 1,
-   "col": "next",
-   "title": "Playtest the five checks: stuck, pan-vs-tap, fps, build, reload"
-  },
-  {
-   "id": 2,
-   "col": "next",
-   "title": "Decide the 10x shape: one big island or a ring of islands"
-  },
-  {
-   "id": 3,
-   "col": "next",
-   "title": "Plan the 10x: sections, which tool opens which gates, bag, map"
-  },
-  {
-   "id": 4,
-   "col": "next",
-   "title": "Sonnet review of the 10x plan before any code"
-  },
-  {
-   "id": 5,
-   "col": "next",
-   "title": "Build the 10x island + giant asleep in the new hub"
-  },
-  {
-   "id": 6,
-   "col": "blocked",
-   "title": "Merge to main: needs the walkthrough and the 10x gate"
-  },
-  {
-   "id": 7,
-   "col": "done",
-   "title": "Seven relic GLBs + RELIC_SPECS"
-  },
-  {
-   "id": 8,
-   "col": "done",
-   "title": "Sequential dream ring quest, relics home one at a time"
-  },
-  {
-   "id": 9,
-   "col": "done",
-   "title": "Portal works both ways, same clock, nothing left behind"
-  },
-  {
-   "id": 10,
-   "col": "done",
-   "title": "96x96 island walkthrough: 12 blocks, 7 themed sections"
-  },
-  {
-   "id": 11,
-   "col": "done",
-   "title": "Seven plugged pad mouths + 0/7 paths-open counter"
-  },
-  {
-   "id": 12,
-   "col": "done",
-   "title": "Portal only exists in spring, and only hides the first winter"
-  },
-  {
-   "id": 13,
-   "col": "done",
-   "title": "Bramble -> Bushes, friend renamed Hazel with a save migration"
-  },
-  {
-   "id": 14,
-   "col": "done",
-   "title": "Meadow wildlife stops while she is on the island"
-  },
-  {
-   "id": 15,
-   "col": "done",
-   "title": "Refused tap names both blocks: crystal and lantern stay"
-  }
- ]
+  "cards": [
+    {
+      "id": 1,
+      "col": "next",
+      "title": "Playtest the five checks: stuck, pan-vs-tap, fps, build, reload"
+    },
+    {
+      "id": 2,
+      "col": "next",
+      "title": "Decide the 10x shape: one big island or a ring of islands"
+    },
+    {
+      "id": 3,
+      "col": "next",
+      "title": "Plan the 10x: sections, which tool opens which gates, bag, map"
+    },
+    {
+      "id": 4,
+      "col": "next",
+      "title": "Sonnet review of the 10x plan before any code"
+    },
+    {
+      "id": 5,
+      "col": "next",
+      "title": "Build the 10x island + giant asleep in the new hub"
+    },
+    {
+      "id": 6,
+      "col": "blocked",
+      "title": "Merge to main: needs the walkthrough and the 10x gate"
+    },
+    {
+      "id": 7,
+      "col": "done",
+      "title": "Seven relic GLBs + RELIC_SPECS"
+    },
+    {
+      "id": 8,
+      "col": "done",
+      "title": "Sequential dream ring quest, relics home one at a time"
+    },
+    {
+      "id": 9,
+      "col": "done",
+      "title": "Portal works both ways, same clock, nothing left behind"
+    },
+    {
+      "id": 10,
+      "col": "done",
+      "title": "96x96 island walkthrough: 12 blocks, 7 themed sections"
+    },
+    {
+      "id": 11,
+      "col": "done",
+      "title": "Seven plugged pad mouths + 0/7 paths-open counter"
+    },
+    {
+      "id": 12,
+      "col": "done",
+      "title": "Portal only exists in spring, and only hides the first winter"
+    },
+    {
+      "id": 13,
+      "col": "done",
+      "title": "Bramble -> Bushes, friend renamed Hazel with a save migration"
+    },
+    {
+      "id": 14,
+      "col": "done",
+      "title": "Meadow wildlife stops while she is on the island"
+    },
+    {
+      "id": 15,
+      "col": "done",
+      "title": "Refused tap names both blocks: crystal and lantern stay"
+    },
+    {
+      "id": 16,
+      "col": "blocked",
+      "title": "Live site is main-only \u2014 prod was deployed from puzzle-lab on Dec 6 03:53Z; rolled back to main (index-C_G_IYfu.js)"
+    }
+  ]
 }
