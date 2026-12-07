@@ -270,6 +270,9 @@ Carried over from the earlier doc, unchanged because they were the part all thre
 
 ## 7. After the test island (A.K., 2026-12-06)
 
+> The board is `emmag-world/tool/board.py` (stdlib, port 5180) and its state is `docs/board.json`.
+> Cards get moved in the same commit as the work, so the board is never a second opinion.
+
 The 96x96 island is a walkthrough, not the shipped one. Settled in conversation:
 
 - **He walks it first.** Nothing is expanded until A.K. has played the whole loop on the lab
