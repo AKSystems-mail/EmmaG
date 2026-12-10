@@ -40,6 +40,19 @@ export function portalGlow(color = 0x9fefff, { r = 2.2, n = 18, flat = true, h =
   if (flat) { plate.rotation.x = -Math.PI / 2; plate.position.y = 0.02; }
   group.add(plate);
 
+  // standing portals glow against nothing. The meadow's plate lies on opaque ground, so
+  // additive light over it reads as a pool; the island's hangs in front of trees and the
+  // same light reads as a hole you can see the forest through. One flat disc of the
+  // portal's own colour, darkened, gives the swirl a surface of its own — same object,
+  // same effect, at any orientation.
+  if (!flat) {
+    const back = new THREE.Mesh(new THREE.CircleGeometry(r * 0.94, 26),
+      new THREE.MeshBasicMaterial({ color: new THREE.Color(color).multiplyScalar(0.16),
+        side: THREE.DoubleSide }));
+    back.position.z = -0.02;
+    group.add(back);
+  }
+
   const geo = new THREE.BufferGeometry();
   const pos = new Float32Array(n * 3), col = new Float32Array(n * 3), ph = [];
   for (let i = 0; i < n; i++) { ph.push(i / n); pos[i * 3 + 1] = -50; }
