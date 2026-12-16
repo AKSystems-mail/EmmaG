@@ -2976,7 +2976,9 @@ const STAT = {
   caves: () => save.caves.length,
   caches: () => save.caches.length,
   treasure: () => save.treasure.length,
-  fish: () => save.catches.length,
+  // catches plus ice crossings: without that, Pip's fish errands deadlock the whole
+  // chain for the whole winter, and 28 errands -- play as Fluffy -- with them
+  fish: () => save.catches.length + save.skates,
   stirs: () => save.giantN || 0,
   woken: () => save.restored.length,
   math: () => save.mathLvl || 0,
@@ -3053,11 +3055,6 @@ const askReady = (name) => { const s = askAt(name); return !!s && (s.res ? save.
 function tryQuest(name) {
   const chain = ASKS[name], i = save.quests[name] | 0, step = askAt(name);
   if (!step) return false;                       // nothing left: she just gets their line
-  // a fish errand cannot be earned on ice: it waits for spring rather than asking for
-  // something the pond will not give
-  if (SEASON === 'winter' && step.stat === 'fish') {
-    toast(`${name} is waiting for the ice to melt — that errand comes back in spring.`); return true;
-  }
   let how;
   if (step.res) {
     if (save.res[step.res] < step.n) {
