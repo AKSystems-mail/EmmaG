@@ -1476,11 +1476,11 @@ addEventListener('pointercancel', endDrag);
 const sfx = new Sound();
 const resEl = $('#res'), promptEl = $('#prompt'), actEl = $('#act'), toastEl = $('#toast');
 let toastT = 0;
-function toast(msg) {
+function toast(msg, ms) {
   toastEl.textContent = msg;
   toastEl.classList.add('on');
   clearTimeout(toastT);
-  toastT = setTimeout(() => toastEl.classList.remove('on'), 2600);
+  toastT = setTimeout(() => toastEl.classList.remove('on'), ms || 2600);
 }
 function hud() {
   resEl.innerHTML = TYPES.map((k) => `<span><i class="dot ${k}"></i>${save.res[k]}<small>${LABEL[k]}</small></span>`).join('');
@@ -3043,11 +3043,12 @@ function collarTick(quiet) {
   if (done >= ERR_TOTAL) {
     // the button lives on the start screen, which startGame() removes from the DOM,
     // so mid-session there is nothing to unhide -- the load-time check does it instead
+    checkBadges();   // "Play as Fluffy" badge, also for saves that finished before it existed
     const btn = $('#catgo');
     if (btn) btn.hidden = false;
     if (!save.catUnlock) {
       save.catUnlock = 1; persist();
-      if (!quiet) toast('All errands done — reopen the game to play as Fluffy 🐾');
+      if (!quiet) toast('All errands done — reopen the game to play as Fluffy 🐾', 5200);
     }
   }
 }
@@ -3769,6 +3770,7 @@ const BADGES = [
   { id: 'cave', n: 'Found a cave', f: () => save.caves.length >= 1 },
   { id: 'boat', n: 'Rowed a boat', f: () => !!save.boat },
   { id: 'giant', n: 'Woke the giant', f: () => save.giant },
+  { id: 'fluffy', n: 'Play as Fluffy', f: () => errandsDone() >= ERR_TOTAL },
 ];
 function medal(name) {
   const el = $('#medal'), coin = el.querySelector('.coin');

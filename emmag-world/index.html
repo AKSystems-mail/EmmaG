@@ -176,7 +176,7 @@ body.photo #shot { display:block; }
 /* ---- one button system: cream sticker, ink outline, hard lip that
    presses down.  Last in the sheet on purpose, so it beats the
    per-button radii and gradients above instead of duplicating them. ---- */
-#go, #install, #mute, #book, #camp, #photo, #shot, #act, #bigclose, #booktabs button,
+#go, #catgo, #install, #mute, #book, #camp, #photo, #shot, #act, #bigclose, #booktabs button,
 .row button, #bookclose, #pdone, #tpclose, #tplist button, .choices button {
   font-family:inherit; font-weight:800; letter-spacing:.05em; color:#2a1a4a;
   border:2px solid #2a1a4a; border-radius:10px;
@@ -185,7 +185,7 @@ body.photo #shot { display:block; }
   transition:transform .07s ease, box-shadow .07s ease;
   -webkit-user-select:none; user-select:none; touch-action:manipulation;
 }
-#go:active, #mute:active, #book:active, #camp:active, #photo:active, #shot:active,
+#go:active, #catgo:active, #mute:active, #book:active, #camp:active, #photo:active, #shot:active,
 #act:active, #bigclose:active, #booktabs button:active, .row button:active, #bookclose:active,
 #pdone:active, #tpclose:active, #tplist button:active, .choices button:active {
   transform:translateY(4px); box-shadow:0 0 0 #2a1a4a, 0 2px 6px rgba(6,9,22,.3);
@@ -195,6 +195,12 @@ body.photo #shot { display:block; }
 #act { border-radius:50%; font-size:14px; text-transform:uppercase; }
 #bigclose { border-radius:50%; }
 #go { border-radius:14px; text-transform:uppercase; letter-spacing:.14em; }
+/* the badge the last errand earns: same sticker, gold, sits under PLAY */
+#catgo { display:block; margin:14px auto 0; padding:9px 22px; font-size:12px; border-radius:14px;
+  text-transform:uppercase; letter-spacing:.12em;
+  background:linear-gradient(180deg,#ffe9b0,#f2b8d4); }
+#catgo::before { content:'🏅 '; }
+#catgo[hidden] { display:none; }
 #install { display:block; margin:14px auto 0; padding:11px 24px; font-size:12px; text-transform:uppercase; }
 #install[hidden] { display:none; }
 /* book tabs are the same sticker buttons as the map chips, just smaller */
