@@ -32,3 +32,8 @@ the code-built structure, grounded at y=0, flat-colour baked (vertex colours are
 the GLB already has them) and its silhouette on the horizon is rebuilt from it. No file =
 the code-built shape stands. `.relics/preview_glb.html` (in the `puzzle-lab` branch) is a
 quick drag-and-drop viewer for checking a file before dropping it in.
+
+Shipped models: `lighthouse`, `windmill`, `belltower`, `lookout` (the treehouse is sunk
+20% of its height so its island base reads as a hill). `clocktower` and `chair` are still
+code-built. Textured models keep their own materials; flat-colour ones are baked to one
+mesh. The collision circle comes from how wide the model is near its foot (max 13 m).

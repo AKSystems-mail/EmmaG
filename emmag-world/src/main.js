@@ -7430,6 +7430,8 @@ function workSite(nx, nz) {
 
 if (!Array.isArray(save.works)) save.works = [];
 const SIL_MAT = new THREE.MeshBasicMaterial({ color: 0x88a6b8, fog: false });
+// how far a finished model is sunk into the ground, as a share of its height
+const WORK_SINK = { lookout: 0.2 };
 const WORKS = WORK_DEFS.map((def, i) => {
   const p = workSite(R / 2 + def.dx, R / 2 - WORK_GAP * (i + 1));
   const w = { def, i, x: p.x, z: p.z, stage: Math.max(0, Math.min(3, save.works[i] | 0)) };
@@ -7481,11 +7483,20 @@ function workModel(w) {
       try {
         const h = new THREE.Box3().setFromObject(w.g).getSize(new THREE.Vector3()).y;
         const ps = fitAll(partsOf(gl), h);
-        const geo = ps[0].geo.attributes.color ? mergeGeometries(ps.map((p) => p.geo), false) : bake(ps);
+        // this one arrives as a floating island: sink its cone so it reads as a hill with a treehouse on top
+        const sink = WORK_SINK[w.def.id] || 0;
+        if (sink) for (const p of ps) p.geo.translate(0, -sink * h, 0);
         for (const c of [...w.g.children]) w.g.remove(c);
-        const m = new THREE.Mesh(geo, packMat());
-        m.castShadow = true;
-        w.g.add(m);
+        // flat-colour models bake into one mesh; painted ones keep their own materials and textures
+        if (ps.some((p) => p.mat && p.mat.map)) {
+          const grp = new THREE.Group();
+          for (const p of ps) { const mm = new THREE.Mesh(p.geo, p.mat); mm.castShadow = true; grp.add(mm); }
+          w.g.add(grp);
+        } else {
+          const m = new THREE.Mesh(bake(ps), packMat());
+          m.castShadow = true;
+          w.g.add(m);
+        }
         scene.remove(w.sil);
         const sil = w.g.clone(true);
         sil.traverse((o) => { if (o.isMesh) { o.material = SIL_MAT; o.castShadow = false; } });
@@ -7495,8 +7506,16 @@ function workModel(w) {
         scene.add(sil);
         w.sil = sil;
         w.modelDone = true;
-        const b = new THREE.Box3().setFromObject(w.g).getSize(new THREE.Vector3());
-        w.solid.r = Math.min(12, Math.max(w.solid.r, Math.max(b.x, b.z) * 0.3));
+        // collision circle = how wide the model actually is near its foot
+        let rr = 2.2;
+        w.g.traverse((o) => {
+          if (!o.isMesh) return;
+          const pa = o.geometry.attributes.position;
+          for (let i = 0; i < pa.count; i += 2) {
+            if (pa.getY(i) < h * 0.35) rr = Math.max(rr, Math.hypot(pa.getX(i), pa.getZ(i)));
+          }
+        });
+        w.solid.r = Math.min(13, rr);
         persist();
       } catch (e) { console.warn('work model', url, e); }
     }, undefined, () => {});
@@ -8016,7 +8035,7 @@ if (DBG) window.__w = {
   },
   // great works: where the six sites landed, how far along each is, and a way to jump there
   works: () => WORKS.map((w) => ({ id: w.def.id, x: +w.x.toFixed(1), z: +w.z.toFixed(1), stage: w.stage,
-    vis: [w.g.visible, w.sil.visible], kids: w.g.children.length, solid: w.solid.r,
+    vis: [w.g.visible, w.sil.visible], kids: w.g.children.length, solid: w.solid.r, model: !!w.modelDone,
     box: (() => { const b = new THREE.Box3().setFromObject(w.g); return [b.min.toArray().map((v) => +v.toFixed(1)), b.max.toArray().map((v) => +v.toFixed(1))]; })() })),
   workGo: (i, back = 3, pitch = 0.12) => { const w = WORKS[i]; player.position.set(w.x, 0, w.z + back + w.solid.r); player.rotation.y = Math.PI; camYaw = 0; camPitch = pitch; introT = -1; const cp = Math.cos(pitch) * camDist; camera.position.set(w.x, 1.25 + Math.sin(pitch) * camDist, w.z + back + w.solid.r + cp); return { x: +w.x.toFixed(1), z: +w.z.toFixed(1), stage: w.stage }; },
   workSet: (i, st) => { const w = WORKS[i]; w.stage = Math.max(0, Math.min(3, st)); save.works[i] = w.stage; applyWork(w); persist(); return w.stage; },
