@@ -9,3 +9,26 @@ npm run dev      # local
 npm test         # math self-check
 npm run build && firebase deploy --only hosting
 ```
+
+## Great works: the six far sites
+
+Six fixed sites run north along one road, ~350 m apart, built in order (a site stays a
+signpost until the one before it is finished). Each site is three build stages; the shape
+grows as it is built and `models/works/<id>.glb` can replace the finished art.
+
+| order | id | name |
+|---|---|---|
+| 1 | `lighthouse` | The Old Lighthouse |
+| 2 | `windmill` | The Windmill |
+| 3 | `belltower` | The Bell Tower |
+| 4 | `clocktower` | The Clock Tower |
+| 5 | `lookout` | The Lookout Tree |
+| 6 | `chair` | The Giant's Chair |
+
+**Replacing the finished art:** drop one `.glb` per structure in
+`public/models/works/` named after its id (e.g. `public/models/works/lighthouse.glb`).
+It is loaded only once that site's third stage is finished; it is scaled to the height of
+the code-built structure, grounded at y=0, flat-colour baked (vertex colours are kept if
+the GLB already has them) and its silhouette on the horizon is rebuilt from it. No file =
+the code-built shape stands. `.relics/preview_glb.html` (in the `puzzle-lab` branch) is a
+quick drag-and-drop viewer for checking a file before dropping it in.

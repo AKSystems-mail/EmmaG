@@ -1399,7 +1399,7 @@ function burst(pos, hex, n = 14, power = 3, up = 1.5) {
 
 // ---------------------------------------------------------------- inputs
 const input = { x: 0, y: 0 };
-let camYaw = 0, camPitch = 0.52;
+let camYaw = 0, camPitch = 0.52, introT = -1;
 let asCat = false;   // "Play as Fluffy": the cat is the player, Emma waits at camp
 const giAim = new THREE.Vector3();   // scratch: the giant's chest, for the camera aim
 let camDist = 9.6;
@@ -1455,6 +1455,7 @@ addEventListener('pointermove', (e) => {
     if (tap && tap.id === e.pointerId) tap.moved += Math.abs(dx) + Math.abs(dy);
     camYaw -= dx * 0.006;
     camPitch = clamp(camPitch + dy * 0.004, 0.16, 1.05);
+    introT = -1;
     drag.x = e.clientX; drag.y = e.clientY;
   }
 });
@@ -1909,7 +1910,7 @@ save.camps.forEach((c, i) => makeCamp(c.x, c.z, i));
 
 $('#camp').onclick = () => {
   if (inCave) { toast('Camps want open sky — step outside.'); return; }
-  if (save.camps.length >= 5) { toast('Five camps is plenty.'); return; }
+  if (save.camps.filter((c) => !c.work).length >= 5) { toast('Five camps is plenty.'); return; }
   const np = nearestPond();
   if (inBoat || (np && np.d < 4)) { toast('Not in the water — find a dry spot.'); return; }
   const c = { x: Math.round(player.position.x), z: Math.round(player.position.z) };
@@ -2547,6 +2548,21 @@ function paintMap(ctx, S, RANGE, big = false) {
   }
   for (const lm of landmarks.values()) dot(lm.x, lm.z, lm.done ? 'rgba(143,224,176,.8)' : 'rgba(255,158,210,.85)', big ? 6 : 4);
   const labels = [];
+  for (const w of WORKS) {
+    dot(w.x, w.z, w.stage >= 3 ? 'rgba(160,230,255,.95)' : 'rgba(255,232,160,.8)', big ? 6 : 3, w.stage >= 3 ? undefined : 'rgba(255,232,160,.45)');
+    if (!big) continue;
+    const [dx, dz] = at(w.x, w.z);
+    if (Math.hypot(dx - C, dz - C) > C - 40) continue;
+    const nm = `${w.def.name} ${w.stage}/3`;
+    ctx.font = '700 19px ui-rounded, system-ui, sans-serif';
+    const wt = ctx.measureText(nm).width;
+    if (labels.some((l) => Math.abs(l[0] - dx) < (wt + l[2]) * 0.5 + 4 && Math.abs(l[1] - dz) < 22)) continue;
+    labels.push([dx, dz, wt]);
+    ctx.textAlign = 'center';
+    ctx.strokeStyle = 'rgba(20,14,36,.9)'; ctx.lineWidth = 3;
+    ctx.strokeText(nm, dx, dz - 10);
+    ctx.fillStyle = w.stage >= 3 ? '#d6f4ff' : '#fff0c0'; ctx.fillText(nm, dx, dz - 10);
+  }
   for (const c of caves.values()) {
     dot(c.x, c.z, 'rgba(177,140,232,.85)', big ? 5 : 3, 'rgba(230,215,255,.7)');
     if (big) {
@@ -3051,7 +3067,10 @@ function collarTick(quiet) {
       if (!quiet) toast('All errands done — reopen the game to play as Fluffy 🐾', 5200);
     }
   }
+  catBadge();
 }
+// the Fluffy button carries how many of the 28 errands are done
+const catBadge = () => { const b = $('#catn'); if (b) b.textContent = errandsDone() >= ERR_TOTAL ? '' : ` · ${errandsDone()}/${ERR_TOTAL}`; };
 const askReady = (name) => { const s = askAt(name); return !!s && (s.res ? save.res[s.res] >= s.n : STAT[s.stat]() >= s.n); };
 function tryQuest(name) {
   const chain = ASKS[name], i = save.quests[name] | 0, step = askAt(name);
@@ -3222,6 +3241,8 @@ function objectives() {
   const px = player.position.x, pz = player.position.z;
   const rx = Math.floor(px / R), rz = Math.floor(pz / R);
   const out = [];
+  // the next great work is the headline goal while the series is unfinished
+  { const w = nextWork(); if (w) out.push({ id: 'work', label: `Build ${w.def.name}`, x: w.x, z: w.z, ready: workNeed(w).ready, sub: `step ${w.stage + 1}/3` }); }
   // nearest sleeping stone in the neighbourhood
   let best = null, bd = 1e9;
   for (let dz = -2; dz <= 2; dz++) {
@@ -3471,17 +3492,23 @@ function interact() {
   } else if (near.kind === 'exitboat') {
     leaveBoat();
   } else if (near.kind === 'camp') {
-    const c = near.c;
-    openMenu(save.names[`camp${c.i}`] || 'Camp', [
-      { label: 'Decorate this camp', fn: () => decorateCamp(c) },
-      ...(save.camps[c.i] && save.camps[c.i].bird ? [] : [{ label: 'Build a birdhouse', fn: () => buildBirdhouse(c) }]),
-      { label: 'Pack up this camp', fn: () => packCamp(c) },
-      { label: 'Name this camp', fn: () => nameIt('Name this camp', save.names[`camp${c.i}`], (v) => { save.names[`camp${c.i}`] = v; persist(); toast(v ? `This camp is called ${v}.` : 'Unnamed again.'); }) },
-      { label: 'Paint', fn: () => { $('#paint').hidden = false; } },
-      { label: 'Look at postcards', fn: () => openBook('pic') },
-      { label: 'Mailbox', fn: openMailbox },
-      { label: 'Name a star', fn: () => nameIt('Name a star', save.names.star, (v) => { save.names.star = v; persist(); if (v) { logJournal(`I named a star ${v}.`); toast(`${v} is up there now ✨`); sfx.chime(); } }) },
+    const c = near.c, cn = save.names[`camp${c.i}`] || 'Camp';
+    const sub = (label, items) => ({ label, fn: () => openMenu(`${cn} · ${label}`, items) });
+    openMenu(cn, [
       ...(c.balloon && c.balloon.visible ? [{ label: 'Ride the balloon', fn: () => openGate({ x: c.x, z: c.z, plain: true, quiet: true, head: 'The balloon asks one question', onPass: openTeleport }) }] : []),
+      sub('Decorate', [
+        { label: 'Decorate this camp', fn: () => decorateCamp(c) },
+        { label: 'Paint', fn: () => { $('#paint').hidden = false; } },
+        ...(save.camps[c.i] && save.camps[c.i].bird ? [] : [{ label: 'Build a birdhouse', fn: () => buildBirdhouse(c) }]),
+      ]),
+      sub('Letters', [
+        { label: 'Mailbox', fn: openMailbox },
+        { label: 'Look at postcards', fn: () => openBook('pic') },
+      ]),
+      sub('Camp', [
+        { label: 'Name this camp', fn: () => nameIt('Name this camp', save.names[`camp${c.i}`], (v) => { save.names[`camp${c.i}`] = v; persist(); toast(v ? `This camp is called ${v}.` : 'Unnamed again.'); }) },
+        { label: 'Pack up this camp', fn: () => packCamp(c) },
+      ]),
     ]);
   } else if (near.kind === 'giant') {
     giantAsk();
@@ -3491,6 +3518,20 @@ function interact() {
     const c = near.c;
     c.glow.intensity = 2.2;
     if (gateSeen.has('c' + c.key)) enterCave(c); else caveGate(c);
+  } else if (near.kind === 'work') {
+    const w = near.w;
+    if (w.stage >= 3) { toast(w.def.done); sfx.chime(); return; }
+    if (!workUnlocked(w)) { toast(`Finish ${WORKS[w.i - 1].def.name} first — the road goes on from there.`); sfx.blip(330, 0.2, 'sine', 0.14); return; }
+    const nd = workNeed(w);
+    if (!nd.ready) {
+      const { r, have, need: n } = nd.miss;
+      toast(`This step needs ${n} ${LABEL[r]}${n > 1 ? 's' : ''} — you have ${have}.`);
+      sfx.blip(330, 0.2, 'sine', 0.14);
+      return;
+    }
+    // the gate reads the biggest line of this step's recipe, so the question is about these numbers
+    const [bigR, bigN] = w.def.recipe[w.stage].reduce((a, b) => (b[1] > a[1] ? b : a));
+    openGate({ x: w.x, z: w.z, quiet: true, req: [bigR, bigN], head: `${w.def.name} asks one question`, onPass: () => buildWork(w) });
   } else if (near.kind === 'stone') {
     const lm = near.lm;
     if (lm.done) return;
@@ -3514,6 +3555,16 @@ function updateNear() {
     actEl.textContent = giant.awake ? 'Say hello' : 'Wake him';
     near = { kind: 'giant' };
     return;
+  }
+  if (!inCave) {
+    for (const w of WORKS) {
+      if (Math.hypot(w.x - px, w.z - pz) > w.solid.r + 3.6) continue;
+      promptEl.hidden = false; actEl.hidden = false;
+      promptEl.textContent = w.def.name;
+      actEl.textContent = workLabel(w);
+      near = { kind: 'work', w };
+      return;
+    }
   }
   for (const c of chunks.values()) {
     for (const n of c.nodes) {
@@ -6858,6 +6909,7 @@ function tick() {
 
   // camera: looks where she is heading, and pulls in when a tree gets between
   const cDist = asCat ? 1.7 : camDist;
+  if (introT >= 0) { introT += dt; camPitch = 0.16 + Math.min(1, introT / 4.5) * 0.36; if (introT >= 4.5) introT = -1; }
   lookAt.set(player.position.x, player.position.y + (asCat ? 0.24 : 1.25), player.position.z)
     .addScaledVector(dir, Math.min(1.5, vel * 0.22));
   // every other aim in the game is her waist. a 7m statue aimed at from her height
@@ -6907,6 +6959,7 @@ function tick() {
   }
   wind.value = t;
   giantTick(dt, t);
+  workTick(dt, t);
   // ponytail: linear scan of ~25 chunks of nodes each frame; fine at this size, index crystals if it shows up in a profile
   {
     let best = null, bd = 26;
@@ -7140,6 +7193,389 @@ function tick() {
   renderer.render(inCave ? caveScene : scene, camera);
 }
 
+// ---------------------------------------------------------------- great works
+// Six far sites along one road north, ~350 m apart, built one after the other.
+// Each standing site is three steps and every step is a door of maths plus a
+// pile of things she has gathered. A finished site gets a little camp at its
+// foot. The shapes here are primitives until the real models arrive: a site is
+// only its `top` builder and its recipe, so swapping art later touches nothing
+// but the builder.
+const WC = { st: 0x9c978c, stD: 0x7e7a72, wd: 0x9a6a3e, wdD: 0x6f4a2a, rf: 0x8a4b3a, cr: 0xe9e0cf, gl: 0xfff0b8,
+  lf: 0x5f9a52, lfD: 0x3f7a44, gd: 0xd9b04a, rd: 0xc25a45, dk: 0x2a2b3a, earth: 0x7d6a4a, rope: 0xd8c7a0 };
+const wkCyl = (rt, rb, h, n = 8) => new THREE.CylinderGeometry(rt, rb, h, n);
+const wkBox = (w, h, d) => new THREE.BoxGeometry(w, h, d);
+const wkCone = (r, h, n = 8) => new THREE.ConeGeometry(r, h, n);
+const wkBall = (r, w = 7, h = 5) => new THREE.SphereGeometry(r, w, h);
+const WM = new Map();
+const wkM = (c, o) => {
+  const k = c + '|' + (o ? JSON.stringify(o) : '');
+  let m = WM.get(k);
+  if (!m) { m = mat({ color: c, ...(o || {}) }); WM.set(k, m); }
+  return m;
+};
+function wkPart(g, st, geo, col, x, y, z, o = {}) {
+  const m = new THREE.Mesh(geo, typeof col === 'number' ? wkM(col, o.m) : col);
+  m.position.set(x, y, z);
+  if (o.rx) m.rotation.x = o.rx;
+  if (o.ry) m.rotation.y = o.ry;
+  if (o.rz) m.rotation.z = o.rz;
+  m.castShadow = !o.noSh;
+  m.userData.st = st;
+  if (o.noSil) m.userData.noSil = true;
+  g.add(m);
+  return m;
+}
+const wkGroup = (g, st, x = 0, y = 0, z = 0) => {
+  const q = new THREE.Group();
+  q.position.set(x, y, z);
+  q.userData.st = st;
+  g.add(q);
+  return q;
+};
+
+function buildLighthouse(g) {
+  const fx = {};
+  // 1: the plinth, a door and a ring of boulders
+  wkPart(g, 1, wkCyl(7.4, 8.4, 5, 10), WC.stD, 0, 2.5, 0);
+  wkPart(g, 1, wkBox(2.6, 3.4, 0.6), WC.wdD, 0, 2.2, 7.9);
+  for (let i = 0; i < 9; i++) {
+    const a = (i / 9) * Math.PI * 2;
+    wkPart(g, 1, wkBall(1.1, 5, 4), WC.st, Math.cos(a) * 9.6, 0.7, Math.sin(a) * 9.6);
+  }
+  // 2: the striped tower
+  [[7.0, 5.4, 9, WC.cr, 9.5], [5.4, 4.6, 9, WC.rd, 18.5], [4.6, 4.0, 9, WC.cr, 27.5]]
+    .forEach(([rt, rb, h, c, y]) => wkPart(g, 2, wkCyl(rt, rb, h, 10), c, 0, y, 0));
+  wkPart(g, 2, wkCyl(4.6, 4.3, 1.6, 10), WC.stD, 0, 32.8, 0);
+  // 3: lantern room, roof and the beam that sweeps at night
+  const lamp = wkPart(g, 3, wkCyl(2.6, 2.6, 4.4, 8), WC.gl, 0, 35.8, 0, { m: { emissive: 0xffdf8a, emissiveIntensity: 0.8 } });
+  wkPart(g, 3, wkCone(3.6, 6.2, 8), WC.rf, 0, 41.1, 0);
+  wkPart(g, 3, wkBall(0.7, 5, 4), WC.gd, 0, 44.6, 0);
+  const pivot = wkGroup(g, 3, 0, 35.8, 0);
+  const beamMat = new THREE.MeshBasicMaterial({ color: 0xfff2b0, transparent: true, opacity: 0.13, depthWrite: false,
+    side: THREE.DoubleSide, blending: THREE.AdditiveBlending, fog: false });
+  const beam = wkPart(pivot, 3, wkCone(2.6, 70, 10).translate(0, -35, 0), beamMat, 0, 0, 0, { noSil: true, noSh: true });
+  beam.rotation.z = Math.PI / 2;
+  fx.beam = pivot; fx.lamp = lamp.material;
+  return fx;
+}
+
+function buildWindmill(g) {
+  const fx = {};
+  wkPart(g, 1, wkCyl(4.8, 5.8, 10, 8), WC.st, 0, 5, 0);
+  wkPart(g, 1, wkBox(2.2, 3.2, 0.6), WC.wdD, 0, 1.8, 5.6);
+  // 2: the wooden body and the gallery
+  wkPart(g, 2, wkCyl(3.4, 4.4, 17, 8), WC.wd, 0, 18.5, 0);
+  wkPart(g, 2, wkCyl(5.6, 5.6, 0.5, 8), WC.wdD, 0, 10.2, 0);
+  // 3: cap and sails
+  wkPart(g, 3, wkCone(4.4, 5.4, 8), WC.rf, 0, 29.7, 0);
+  const hub = wkGroup(g, 3, 0, 26.2, 4.5);
+  wkPart(hub, 3, wkCyl(0.9, 0.9, 1.6, 8), WC.wdD, 0, 0, 0, { rx: Math.PI / 2 });
+  for (let i = 0; i < 4; i++) {
+    const b = wkGroup(hub, 3);
+    b.rotation.z = (i * Math.PI) / 2;
+    wkPart(b, 3, wkBox(0.5, 14, 0.35), WC.wdD, 0, 8, 0);
+    wkPart(b, 3, wkBox(2.8, 10.5, 0.18), WC.cr, 1.5, 9, 0.1);
+  }
+  fx.sails = hub;
+  return fx;
+}
+
+function buildBellTower(g) {
+  const fx = { ring: 0 };
+  wkPart(g, 1, wkBox(9.4, 6.4, 9.4), WC.stD, 0, 3.2, 0);
+  wkPart(g, 1, wkBox(2.6, 3.6, 0.5), WC.wdD, 0, 1.9, 4.85);
+  // 2: the shaft with four dark windows
+  wkPart(g, 2, wkBox(6.6, 23, 6.6), WC.st, 0, 17.9, 0);
+  wkPart(g, 2, wkBox(7.0, 0.9, 7.0), WC.stD, 0, 7.2, 0);
+  for (let i = 0; i < 4; i++) {
+    const a = (i * Math.PI) / 2;
+    wkPart(g, 2, wkBox(1.8, 4.2, 0.3), WC.dk, Math.sin(a) * 3.36, 20, Math.cos(a) * 3.36, { ry: a });
+  }
+  // 3: the open belfry, the bell and the roof
+  wkPart(g, 3, wkBox(8.2, 0.8, 8.2), WC.wdD, 0, 29.8, 0);
+  for (const [sx, sz] of [[-1, -1], [-1, 1], [1, -1], [1, 1]]) wkPart(g, 3, wkBox(1.2, 7.6, 1.2), WC.wd, sx * 3.5, 34, sz * 3.5);
+  wkPart(g, 3, wkCone(6.8, 7.4, 4), WC.rf, 0, 44.5, 0, { ry: Math.PI / 4 });
+  const bell = wkGroup(g, 3, 0, 37.6, 0);
+  wkPart(bell, 3, wkCyl(0.35, 1.5, 3.0, 8), WC.gd, 0, -1.8, 0, { m: { metalness: 0.45, roughness: 0.55 } });
+  wkPart(bell, 3, wkBall(0.45, 5, 4), WC.wdD, 0, -3.7, 0);
+  fx.bell = bell;
+  return fx;
+}
+
+function buildClock(g) {
+  const fx = { hands: [], h: 0, m: 0, clockT: -9 };
+  wkPart(g, 1, wkBox(9.6, 7, 9.6), WC.stD, 0, 3.5, 0);
+  wkPart(g, 1, wkBox(2.6, 3.8, 0.5), WC.wdD, 0, 2.0, 4.95);
+  // 2: the tall shaft
+  wkPart(g, 2, wkBox(7.2, 23, 7.2), WC.st, 0, 18.5, 0);
+  wkPart(g, 2, wkBox(7.6, 1, 7.6), WC.stD, 0, 7.4, 0);
+  wkPart(g, 2, wkBox(7.4, 1, 7.4), WC.rf, 0, 30.0, 0);
+  // 3: the clock faces on all four sides, the roof and the finial
+  wkPart(g, 3, wkBox(8.6, 8.6, 8.6), WC.wd, 0, 34.8, 0);
+  for (let i = 0; i < 4; i++) {
+    const a = (i * Math.PI) / 2;
+    const face = wkGroup(g, 3, Math.sin(a) * 4.35, 34.8, Math.cos(a) * 4.35);
+    face.rotation.y = a;
+    wkPart(face, 3, new THREE.CircleGeometry(3.3, 20), 0xf6efdc, 0, 0, 0.02);
+    wkPart(face, 3, new THREE.TorusGeometry(3.3, 0.22, 6, 20), WC.gd, 0, 0, 0.06);
+    for (const [w, h, col] of [[0.42, 1.9, WC.wdD], [0.26, 2.9, WC.wdD]]) {
+      const hnd = new THREE.Group();
+      hnd.position.z = 0.14;
+      hnd.userData.st = 3;
+      face.add(hnd);
+      wkPart(hnd, 3, wkBox(w, h, 0.12), col, 0, h / 2, 0);
+      fx.hands.push(hnd);
+    }
+  }
+  wkPart(g, 3, wkCone(6.2, 7.6, 4), WC.rf, 0, 42.9, 0, { ry: Math.PI / 4 });
+  wkPart(g, 3, wkBall(0.6, 5, 4), WC.gd, 0, 46.9, 0);
+  return fx;
+}
+
+function buildLookout(g) {
+  const fx = {};
+  wkPart(g, 1, wkCyl(5.2, 8.4, 4.5, 9), WC.earth, 0, 2.2, 0);
+  wkPart(g, 1, wkCyl(3.7, 4.6, 13, 9), WC.wd, 0, 10, 0);
+  // 2: upper trunk, boughs and the big canopy
+  wkPart(g, 2, wkCyl(2.6, 3.5, 14, 9), WC.wd, 0, 23.5, 0);
+  for (const [a, y, len] of [[0.3, 30, 11], [2.2, 33, 12], [4.2, 31, 10], [5.4, 35, 9]]) {
+    const br = wkPart(g, 2, wkCyl(0.5, 0.9, len, 6), WC.wdD, Math.cos(a) * 3.5, y, Math.sin(a) * 3.5);
+    br.rotation.z = Math.cos(a) * 0.9;
+    br.rotation.x = -Math.sin(a) * 0.9;
+  }
+  wkPart(g, 2, wkBall(7.5, 8, 5), WC.lf, 0, 38.5, 0);
+  wkPart(g, 2, wkBall(6.2, 7, 5), WC.lfD, 6.2, 35.5, -3);
+  wkPart(g, 2, wkBall(6.4, 7, 5), WC.lf, -6.5, 36.5, 2.5);
+  wkPart(g, 2, wkBall(5.4, 7, 5), WC.lfD, 1.5, 35, -6.5);
+  // 3: the room, the rope ladder and the flag
+  wkPart(g, 3, wkBox(6.6, 4.6, 6.6), WC.wd, 0, 29.6, 0);
+  wkPart(g, 3, wkCone(5.6, 3.6, 4), WC.rf, 0, 33.7, 0, { ry: Math.PI / 4 });
+  for (let i = 0; i < 4; i++) {
+    const a = (i * Math.PI) / 2;
+    wkPart(g, 3, wkBox(1.6, 1.8, 0.2), WC.gl, Math.sin(a) * 3.36, 29.9, Math.cos(a) * 3.36,
+      { ry: a, m: { emissive: 0xffd98a, emissiveIntensity: 0.65 } });
+  }
+  wkPart(g, 3, wkBox(1.0, 22, 0.14), WC.rope, 0, 14, 3.62);
+  wkPart(g, 3, wkCyl(0.12, 0.12, 5, 5), WC.wdD, 2.6, 43, 0);
+  wkPart(g, 3, wkBox(2.2, 1.2, 0.1), WC.rd, 3.8, 44.6, 0);
+  return fx;
+}
+
+function buildChair(g) {
+  const fx = {};
+  // 1: four giant legs
+  for (const [sx, sz] of [[-1, -1], [-1, 1], [1, -1], [1, 1]]) wkPart(g, 1, wkBox(3.4, 13, 3.4), WC.stD, sx * 6, 6.5, sz * 5);
+  // 2: the seat, the arms and the tall back
+  wkPart(g, 2, wkBox(17.5, 3.2, 15), WC.st, 0, 14.6, 0);
+  for (const sx of [-1, 1]) wkPart(g, 2, wkBox(3.2, 3.0, 15), WC.st, sx * 6.5, 17.7, 0);
+  wkPart(g, 2, wkBox(17.5, 20, 3.2), WC.st, 0, 26, -6.2);
+  // 3: the cushion, a sun medallion and two finials
+  wkPart(g, 3, wkBox(11, 0.8, 10.5), WC.rd, 0, 16.5, 0);
+  wkPart(g, 3, wkCyl(4.4, 4.4, 0.6, 16), WC.gd, 0, 28.6, -4.4, { rx: Math.PI / 2 });
+  for (const sx of [-1, 1]) wkPart(g, 3, wkBall(1.6, 7, 5), WC.gd, sx * 7.6, 37.0, -6.2);
+  return fx;
+}
+const WORK_BUILD = { lighthouse: buildLighthouse, windmill: buildWindmill, bell: buildBellTower, clock: buildClock, tree: buildLookout, chair: buildChair };
+
+const WORK_DEFS = [
+  { id: 'lighthouse', name: 'The Old Lighthouse', top: 'lighthouse', dx: 0,
+    recipe: [[['stone', 16]], [['stone', 10], ['wood', 10]], [['wood', 6], ['stone', 6], ['bloom', 6], ['spark', 3]]],
+    done: 'The Old Lighthouse is lit. Its beam sweeps the valley every night.' },
+  { id: 'windmill', name: 'The Windmill', top: 'windmill', dx: 60,
+    recipe: [[['wood', 16]], [['wood', 10], ['stone', 10]], [['wood', 6], ['stone', 6], ['bloom', 6], ['spark', 3]]],
+    done: 'The Windmill turns. Its sails catch every breeze.' },
+  { id: 'belltower', name: 'The Bell Tower', top: 'bell', dx: -40,
+    recipe: [[['stone', 16]], [['stone', 10], ['wood', 10]], [['wood', 6], ['stone', 6], ['bloom', 6], ['spark', 3]]],
+    done: 'The Bell Tower stands. The bell rings out across the valley.' },
+  { id: 'clocktower', name: 'The Clock Tower', top: 'clock', dx: 30,
+    recipe: [[['stone', 16]], [['stone', 10], ['wood', 10]], [['wood', 6], ['stone', 6], ['bloom', 6], ['spark', 3]]],
+    done: 'The Clock Tower keeps the real time — look up: it matches her sun.' },
+  { id: 'lookout', name: 'The Lookout Tree', top: 'tree', dx: -50,
+    recipe: [[['wood', 16]], [['wood', 10], ['bloom', 10]], [['wood', 6], ['stone', 6], ['bloom', 6], ['spark', 3]]],
+    done: 'The Lookout Tree is finished. From the room at the top, you can see everything.' },
+  { id: 'chair', name: "The Giant's Chair", top: 'chair', dx: 0,
+    recipe: [[['stone', 16]], [['stone', 10], ['wood', 10]], [['wood', 6], ['stone', 6], ['bloom', 6], ['spark', 3]]],
+    done: "The Giant's Chair is finished. He would have plenty of room." },
+];
+const WORK_GAP = 350;
+const WORK_SOLID = [2.2, 5.5, 6.5, 7.5];
+
+// a site needs flat land: no pond, hill, cave or sleeping stone within reach
+function workClear(x, z) {
+  const rx = Math.floor(x / R), rz = Math.floor(z / R);
+  for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) {
+    const ax = rx + dx, az = rz + dz;
+    const pd = pondFor(ax, az);
+    if (pd && Math.hypot(pd.x - x, pd.z - z) < pd.r * 1.2 + 9) return false;
+    const hl = hillFor(ax, az);
+    if (hl && Math.hypot(hl.x - x, hl.z - z) < hl.r + 11) return false;
+    const cv = caveFor(ax, az);
+    if (cv && Math.hypot(cv.x - x, cv.z - z) < 20) return false;
+    const s = spot(ax, az);
+    if (Math.hypot(s.x - x, s.z - z) < 10) return false;
+  }
+  return true;
+}
+function workSite(nx, nz) {
+  for (let rr = 0; rr <= 110; rr += 8) {
+    const n = rr ? 8 : 1;
+    for (let k = 0; k < n; k++) {
+      const a = (k / n) * Math.PI * 2 + rr;
+      const x = nx + Math.cos(a) * rr, z = nz + Math.sin(a) * rr;
+      if (workClear(x, z)) return { x, z };
+    }
+  }
+  return { x: nx, z: nz };
+}
+
+if (!Array.isArray(save.works)) save.works = [];
+const SIL_MAT = new THREE.MeshBasicMaterial({ color: 0x88a6b8, fog: false });
+const WORKS = WORK_DEFS.map((def, i) => {
+  const p = workSite(R / 2 + def.dx, R / 2 - WORK_GAP * (i + 1));
+  const w = { def, i, x: p.x, z: p.z, stage: Math.max(0, Math.min(3, save.works[i] | 0)) };
+  const g = new THREE.Group();
+  g.position.set(w.x, 0, w.z);
+  w.fx = WORK_BUILD[def.top](g);
+  // a signpost and a little ring of stones: the site is there before the build is
+  wkPart(g, 0, wkBox(0.4, 2.6, 0.4), WC.wdD, 2.6, 1.3, 2.6);
+  wkPart(g, 0, wkBox(2.4, 1.0, 0.18), 0xeadfc0, 2.6, 2.3, 2.6, { ry: 0.78 });
+  scene.add(g);
+  // the far silhouette: the same shape in flat horizon colour, fog-free. It
+  // shows from outside the fog and the real model takes over once inside it.
+  const sil = g.clone(true);
+  const drop = [];
+  sil.traverse((o) => {
+    if (!o.isMesh) return;
+    if (o.userData.noSil) drop.push(o);
+    else { o.material = SIL_MAT; o.castShadow = false; }
+  });
+  drop.forEach((o) => o.parent.remove(o));
+  const skirt = new THREE.Mesh(wkBox(36, 30, 36), SIL_MAT);
+  skirt.position.y = -15;
+  sil.add(skirt);
+  scene.add(sil);
+  w.g = g; w.sil = sil;
+  w.solid = { x: w.x, z: w.z, r: 0 };
+  PROP_SOLID.push(w.solid);
+  if (w.stage >= 3) save.works[i] = 3;
+  return w;
+});
+function applyWork(w) {
+  const show = (o) => { if (o.userData.st !== undefined) o.visible = o.userData.st <= w.stage; };
+  w.g.traverse(show);
+  // the silhouette is the finished shape, even before a stone is laid: the goal on the horizon
+  w.sil.traverse((o) => { if (o.userData.st !== undefined) o.visible = true; });
+  w.solid.r = WORK_SOLID[w.stage];
+}
+WORKS.forEach(applyWork);
+WORKS.forEach(workModel);
+// finished art can come from a file: drop models/works/<id>.glb next to the app and
+// it replaces the built shape (silhouette included) once the last stage is done.
+// No file, no change: the code-built structure stands.
+function workModel(w) {
+  if (w.stage < 3 || w.modelDone) return;
+  const url = `models/works/${w.def.id}.glb`;
+  fetch(url, { method: 'HEAD' }).then((r) => {
+    if (!r.ok || w.modelDone) return;
+    new GLTFLoader().load(url, (gl) => {
+      try {
+        const h = new THREE.Box3().setFromObject(w.g).getSize(new THREE.Vector3()).y;
+        const ps = fitAll(partsOf(gl), h);
+        const geo = ps[0].geo.attributes.color ? mergeGeometries(ps.map((p) => p.geo), false) : bake(ps);
+        for (const c of [...w.g.children]) w.g.remove(c);
+        const m = new THREE.Mesh(geo, packMat());
+        m.castShadow = true;
+        w.g.add(m);
+        scene.remove(w.sil);
+        const sil = w.g.clone(true);
+        sil.traverse((o) => { if (o.isMesh) { o.material = SIL_MAT; o.castShadow = false; } });
+        const skirt = new THREE.Mesh(wkBox(36, 30, 36), SIL_MAT);
+        skirt.position.y = -15;
+        sil.add(skirt);
+        scene.add(sil);
+        w.sil = sil;
+        w.modelDone = true;
+        const b = new THREE.Box3().setFromObject(w.g).getSize(new THREE.Vector3());
+        w.solid.r = Math.min(12, Math.max(w.solid.r, Math.max(b.x, b.z) * 0.3));
+        persist();
+      } catch (e) { console.warn('work model', url, e); }
+    }, undefined, () => {});
+  }).catch(() => {});
+}
+const nextWork = () => WORKS.find((w) => w.stage < 3);
+const workUnlocked = (w) => w.i === 0 || WORKS[w.i - 1].stage >= 3;
+function workNeed(w) {
+  const rec = w.def.recipe[w.stage] || [];
+  const miss = rec.find(([r2, n]) => save.res[r2] < n);
+  return { ready: !miss, miss: miss ? { r: miss[0], have: save.res[miss[0]], need: miss[1] } : null };
+}
+function workLabel(w) {
+  if (w.stage >= 3) return 'Look';
+  if (!workUnlocked(w)) return 'Not yet';
+  const nd = workNeed(w);
+  if (nd.ready) return `Build ${w.stage + 1}/3`;
+  return `${LABEL[nd.miss.r]} ${Math.min(nd.miss.have, nd.miss.need)}/${nd.miss.need}`;
+}
+function buildWork(w) {
+  const rec = w.def.recipe[w.stage] || [];
+  if (w.stage >= 3 || rec.some(([r, n]) => save.res[r] < n)) return;   // the gate answers late: never charge twice
+  rec.forEach(([r, n]) => { save.res[r] -= n; });
+  w.stage += 1;
+  save.works[w.i] = w.stage;
+  applyWork(w);
+  hud(); persist(); updateObjective();
+  burst(new THREE.Vector3(w.x, 2, w.z), 0xffe9a8, 26, 3.2);
+  if (w.fx.ring !== undefined) w.fx.ring = 1;
+  if (w.stage >= 3) {
+    // every finished work gets a camp at its foot; it does not count against the five
+    const i = save.camps.length;
+    const c = { x: Math.round(w.x + 9), z: Math.round(w.z + WORK_SOLID[3] + 9), props: [], work: w.def.id };
+    save.camps.push(c);
+    makeCamp(c.x, c.z, i);
+    persist();
+    sfx.restore();
+    setTimeout(() => sfx.chime(), 350);
+    logJournal(`${w.def.name} is finished.`);
+    toast(`${w.def.done}`, 5200);
+    workModel(w);
+  } else {
+    sfx.restore();
+    logJournal(`I built step ${w.stage} of 3 of ${w.def.name}.`);
+    toast(`Step ${w.stage} of 3 is standing — ${w.def.name} is growing 🌿`);
+  }
+}
+// ponytail: runs over all six sites every frame; six distance checks are nothing,
+// but if the series grows, keep a sorted list instead
+function workTick(dt, t) {
+  SIL_MAT.color.copy(scene.fog.color).multiplyScalar(0.62);
+  const px = player.position.x, pz = player.position.z, far = scene.fog.far;
+  for (const w of WORKS) {
+    const d = Math.hypot(w.x - px, w.z - pz);
+    w.g.visible = d < far;
+    w.sil.visible = !w.g.visible && d < 460;
+    if (d > 300) continue;                      // out of sight: no animation owed
+    const fx = w.fx;
+    if (fx.sails && w.stage >= 3) fx.sails.rotation.z += dt * 0.55;
+    if (fx.beam && w.stage >= 3) {
+      fx.beam.visible = dayLight < 0.6;
+      if (fx.beam.visible) fx.beam.rotation.y += dt * 0.45;
+    }
+    if (fx.bell) {
+      if (fx.ring > 0) { fx.ring = Math.max(0, fx.ring - dt * 0.12); fx.bell.rotation.x = Math.sin(t * 3.4) * 0.5 * fx.ring; }
+      else if (fx.bell.rotation.x) fx.bell.rotation.x = 0;
+    }
+    if (fx.hands && w.stage >= 3) {
+      if (t - fx.clockT > 0.5) {
+        fx.clockT = t;
+        const d0 = new Date();
+        fx.h = (d0.getHours() % 12) + d0.getMinutes() / 60;
+        fx.m = d0.getMinutes() + d0.getSeconds() / 60;
+      }
+      for (let k = 0; k < fx.hands.length; k++) fx.hands[k].rotation.z = -((k % 2 ? fx.m / 60 : fx.h / 12) * Math.PI * 2);
+    }
+  }
+}
+
 // ---------------------------------------------------------------- boot
 function resize() {
   renderer.setSize(innerWidth, innerHeight, false);
@@ -7160,6 +7596,8 @@ async function startGame(cat) {
   asCat = cat;
   checkBedtime();
   if (cat) camPitch = 0.22;   // low behind her head, not looking down on her back
+  // first ever start: the camera opens low so the far lighthouse shows on the horizon, then settles
+  if (!save.seenWork) { save.seenWork = 1; persist(); camPitch = 0.16; introT = 0; }
   $('#start').remove();
   sfx.start();
   started = true;
@@ -7177,6 +7615,7 @@ $('#go').onclick = () => startGame(false);
 $('#catgo').onclick = () => startGame(true);
 // ?cat=1 forces the button on so the mode can be tried before the 28 errands are done
 if (errandsDone() >= ERR_TOTAL || location.search.includes('cat')) $('#catgo').hidden = false;
+catBadge();
 
 // install prompt: chrome/edge fire beforeinstallprompt, safari has no such event
 const installBtn = $('#install');
@@ -7233,7 +7672,7 @@ if (DBG) window.__w = {
   bed: (m) => { checkBedtime(m); return asleep; },
   zoom: (d) => { camDist = clamp(d, CAM_MIN, CAM_MAX); return camDist; },
   skyNow: () => { updateSky(); placeSky(); return true; },
-  look: (y) => { camYaw = y; return camYaw; },
+  look: (y, p) => { camYaw = y; if (p !== undefined) camPitch = p; return [camYaw, camPitch]; },
   skyProj: () => { const f = (m) => { const v = m.position.clone().project(camera); return [+v.x.toFixed(2), +v.y.toFixed(2)]; }; return { sun: f(sunDisc), moon: f(moonDisc) }; },
   sky: () => {
     const v = (m) => (m.visible ? +(m.position.y / 140).toFixed(2) : null);
@@ -7481,7 +7920,7 @@ if (DBG) window.__w = {
   gy: (x, z, y) => +groundAt(x, z, y).toFixed(3),
   by: () => ({ by: +bridgeY.toFixed(3), g: +groundAt(player.position.x, player.position.z, player.position.y).toFixed(3), boat: inBoat, riding, y: +player.position.y.toFixed(3) }),
   ponds: () => [...ponds.values()].map((p) => ({ x: +p.x.toFixed(1), z: +p.z.toFixed(1), r: +p.r.toFixed(1), axis: p.axis, kind: p.kind, wet: !!p.wet, arch: p.arch, stones: (p.stones || []).map((s) => [+s.x.toFixed(1), +s.z.toFixed(1)]) })),
-  where: () => ({ inCave, inBoat, x: +player.position.x.toFixed(1), y: +player.position.y.toFixed(2), z: +player.position.z.toFixed(1) }),
+  where: () => ({ inCave, inBoat, x: +player.position.x.toFixed(1), y: +player.position.y.toFixed(2), z: +player.position.z.toFixed(1), cx: +camera.position.x.toFixed(1), cz: +camera.position.z.toFixed(1) }),
   teleportMenu: () => { openTeleport(); return $('#tplist').textContent; },
   rideTo: (i = 0) => { const c = camps[i]; if (!c) return null; startRide(c); return campName(c); },
   ridingNow: () => (riding ? riding.phase : null),
@@ -7575,4 +8014,15 @@ if (DBG) window.__w = {
     giantSkin();
     return true;
   },
+  // great works: where the six sites landed, how far along each is, and a way to jump there
+  works: () => WORKS.map((w) => ({ id: w.def.id, x: +w.x.toFixed(1), z: +w.z.toFixed(1), stage: w.stage,
+    vis: [w.g.visible, w.sil.visible], kids: w.g.children.length, solid: w.solid.r,
+    box: (() => { const b = new THREE.Box3().setFromObject(w.g); return [b.min.toArray().map((v) => +v.toFixed(1)), b.max.toArray().map((v) => +v.toFixed(1))]; })() })),
+  workGo: (i, back = 3, pitch = 0.12) => { const w = WORKS[i]; player.position.set(w.x, 0, w.z + back + w.solid.r); player.rotation.y = Math.PI; camYaw = 0; camPitch = pitch; introT = -1; const cp = Math.cos(pitch) * camDist; camera.position.set(w.x, 1.25 + Math.sin(pitch) * camDist, w.z + back + w.solid.r + cp); return { x: +w.x.toFixed(1), z: +w.z.toFixed(1), stage: w.stage }; },
+  workSet: (i, st) => { const w = WORKS[i]; w.stage = Math.max(0, Math.min(3, st)); save.works[i] = w.stage; applyWork(w); persist(); return w.stage; },
+  workFill: () => { for (const r of Object.keys(save.res)) save.res[r] = Math.max(save.res[r], 60); hud(); persist(); return save.res; },
+  workTap: () => { interact(); return !!gate; },
+  gateAns: () => { if (!gate) return null; const a = gate.p.answer; const el = [...chEl.querySelectorAll('button')].find((b) => b.textContent === String(a)); if (!el) return { err: 'no button', a }; const q = gate.p.q; answer(a, el); return { q, a }; },
+  gateQ: () => (gate ? { q: gate.p.q, a: gate.p.answer, head: $('#gh').textContent } : null),
+  res: () => ({ ...save.res }),
 };
