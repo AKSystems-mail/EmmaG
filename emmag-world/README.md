@@ -36,4 +36,4 @@ quick drag-and-drop viewer for checking a file before dropping it in.
 Shipped models: `lighthouse`, `windmill`, `belltower`, `lookout` (the treehouse is sunk
 20% of its height so its island base reads as a hill). `clocktower` and `chair` are still
 code-built. Textured models keep their own materials; flat-colour ones are baked to one
-mesh. The collision circle comes from how wide the model is near its foot (max 13 m).
+mesh. The collision circle comes from how wide the model is near its foot (max 13 m). Tapping Look on a finished work lifts the camera to its top for five seconds; the lighthouse lantern glows and a two-armed beacon sweeps every night (and for a few seconds by day on Look), with a matching beacon on its far silhouette. Model-load swaps keep only the lighthouse light rig, so the models' own sails and bells are not doubled.

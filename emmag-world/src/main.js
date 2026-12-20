@@ -1400,6 +1400,7 @@ function burst(pos, hex, n = 14, power = 3, up = 1.5) {
 // ---------------------------------------------------------------- inputs
 const input = { x: 0, y: 0 };
 let camYaw = 0, camPitch = 0.52, introT = -1;
+let lookW = null, lookT = 0;          // Look at a finished work: the camera flies up to its top for a moment
 let asCat = false;   // "Play as Fluffy": the cat is the player, Emma waits at camp
 const giAim = new THREE.Vector3();   // scratch: the giant's chest, for the camera aim
 let camDist = 9.6;
@@ -1456,6 +1457,7 @@ addEventListener('pointermove', (e) => {
     camYaw -= dx * 0.006;
     camPitch = clamp(camPitch + dy * 0.004, 0.16, 1.05);
     introT = -1;
+    lookT = 0;
     drag.x = e.clientX; drag.y = e.clientY;
   }
 });
@@ -3520,7 +3522,13 @@ function interact() {
     if (gateSeen.has('c' + c.key)) enterCave(c); else caveGate(c);
   } else if (near.kind === 'work') {
     const w = near.w;
-    if (w.stage >= 3) { toast(w.def.done); sfx.chime(); return; }
+    if (w.stage >= 3) {
+      // Look: the works do their thing for her — the light sweeps, the bell rings
+      if (w.fx.beam) w.fx.flash = 6;
+      if (w.fx.ring !== undefined) w.fx.ring = 1;
+      lookW = w; lookT = 5.5;
+      toast(w.def.done, 4200); sfx.chime(); return;
+    }
     if (!workUnlocked(w)) { toast(`Finish ${WORKS[w.i - 1].def.name} first — the road goes on from there.`); sfx.blip(330, 0.2, 'sine', 0.14); return; }
     const nd = workNeed(w);
     if (!nd.ready) {
@@ -6908,7 +6916,8 @@ function tick() {
   }
 
   // camera: looks where she is heading, and pulls in when a tree gets between
-  const cDist = asCat ? 1.7 : camDist;
+  const lookOn = !!lookW;
+  const cDist = asCat ? 1.7 : (lookOn ? Math.max(camDist, 24) : camDist);
   if (introT >= 0) { introT += dt; camPitch = 0.16 + Math.min(1, introT / 4.5) * 0.36; if (introT >= 4.5) introT = -1; }
   lookAt.set(player.position.x, player.position.y + (asCat ? 0.24 : 1.25), player.position.z)
     .addScaledVector(dir, Math.min(1.5, vel * 0.22));
@@ -6919,10 +6928,18 @@ function tick() {
     const gd = Math.hypot(giant.x - player.position.x, giant.z - player.position.z);
     if (gd < 26) lookAt.lerp(giAim.set(giant.x, giant.g.position.y + 5.7, giant.z), (1 - gd / 26) * 0.5);
   }
+  // Look at a finished work: rise to its top, the way the giant's head is lifted into view
+  if (lookW) {
+    lookT -= dt;
+    if (lookT <= 0) lookW = null;
+    else lookAt.lerp(giAim.set(lookW.x, (lookW.topY || 45) * 0.78, lookW.z), Math.min(1, (5.5 - lookT) * 3, lookT * 2) * 0.92);
+  }
+  // the Look shot sits back a little and low, so the whole top of the work fits the frame
+  const pitchUse = lookOn ? Math.min(camPitch, 0.1) : camPitch;
   const off = new THREE.Vector3(
-    Math.sin(camYaw) * Math.cos(camPitch),
-    Math.sin(camPitch),
-    Math.cos(camYaw) * Math.cos(camPitch),
+    Math.sin(camYaw) * Math.cos(pitchUse),
+    Math.sin(pitchUse),
+    Math.cos(camYaw) * Math.cos(pitchUse),
   ).normalize();
   // pools load one at a time: register whichever have arrived, every frame, or the
   // ones that resolve later never occlude the camera and she vanishes behind them
@@ -7251,10 +7268,20 @@ function buildLighthouse(g) {
   wkPart(g, 3, wkCone(3.6, 6.2, 8), WC.rf, 0, 41.1, 0);
   wkPart(g, 3, wkBall(0.7, 5, 4), WC.gd, 0, 44.6, 0);
   const pivot = wkGroup(g, 3, 0, 35.8, 0);
-  const beamMat = new THREE.MeshBasicMaterial({ color: 0xfff2b0, transparent: true, opacity: 0.13, depthWrite: false,
+  const beamMat = new THREE.MeshBasicMaterial({ color: 0xfff2b0, transparent: true, opacity: 0.3, depthWrite: false,
     side: THREE.DoubleSide, blending: THREE.AdditiveBlending, fog: false });
-  const beam = wkPart(pivot, 3, wkCone(2.6, 70, 10).translate(0, -35, 0), beamMat, 0, 0, 0, { noSil: true, noSh: true });
+  const beam = wkPart(pivot, 3, wkCone(4, 80, 10).translate(0, -40, 0), beamMat, 0, 0, 0, { noSil: true, noSh: true });
   beam.rotation.z = Math.PI / 2;
+  // two arms, opposite: a sweeping beacon always shows one wherever she stands
+  const beam2 = new THREE.Mesh(beam.geometry, beamMat);
+  beam2.rotation.set(0, Math.PI, Math.PI / 2);
+  beam2.userData.noSil = true;
+  pivot.add(beam2);
+  // a glowing core in the lantern, on whenever the beam is
+  const glow = new THREE.Mesh(wkBall(2.3, 8, 6), FAR_BEAM_MAT);
+  glow.userData.noSil = true;
+  pivot.add(glow);
+  fx.glow = glow;
   fx.beam = pivot; fx.lamp = lamp.material;
   return fx;
 }
@@ -7430,6 +7457,26 @@ function workSite(nx, nz) {
 
 if (!Array.isArray(save.works)) save.works = [];
 const SIL_MAT = new THREE.MeshBasicMaterial({ color: 0x88a6b8, fog: false });
+const FAR_BEAM_MAT = new THREE.MeshBasicMaterial({ color: 0xfff2b0, transparent: true, opacity: 0.55, depthWrite: false,
+  side: THREE.DoubleSide, blending: THREE.AdditiveBlending, fog: false });
+// the night beam on the far silhouette: a finished lighthouse still shows from beyond the fog
+function addSilBeam(sil, h) {
+  const p = new THREE.Group();
+  p.position.y = h * 0.78;
+  const make = () => {
+    const g2 = new THREE.Group();
+    const m = new THREE.Mesh(wkCone(4.5, 110, 12).translate(0, -55, 0), FAR_BEAM_MAT);
+    m.rotation.z = Math.PI / 2;
+    g2.add(m);
+    return g2;
+  };
+  const back = make();
+  back.rotation.y = Math.PI;
+  p.add(make(), back);
+  p.add(new THREE.Mesh(wkBall(4.2, 8, 6), FAR_BEAM_MAT));   // the lamp itself, so the light reads from far
+  sil.add(p);
+  return p;
+}
 // how far a finished model is sunk into the ground, as a share of its height
 const WORK_SINK = { lookout: 0.2 };
 const WORKS = WORK_DEFS.map((def, i) => {
@@ -7457,6 +7504,8 @@ const WORKS = WORK_DEFS.map((def, i) => {
   sil.add(skirt);
   scene.add(sil);
   w.g = g; w.sil = sil;
+  if (w.fx.beam) w.farBeam = addSilBeam(sil, new THREE.Box3().setFromObject(g).getSize(new THREE.Vector3()).y);
+  w.topY = new THREE.Box3().setFromObject(g).getSize(new THREE.Vector3()).y;
   w.solid = { x: w.x, z: w.z, r: 0 };
   PROP_SOLID.push(w.solid);
   if (w.stage >= 3) save.works[i] = 3;
@@ -7486,7 +7535,9 @@ function workModel(w) {
         // this one arrives as a floating island: sink its cone so it reads as a hill with a treehouse on top
         const sink = WORK_SINK[w.def.id] || 0;
         if (sink) for (const p of ps) p.geo.translate(0, -sink * h, 0);
-        for (const c of [...w.g.children]) w.g.remove(c);
+        // only the light rig is kept: the models bring their own sails and bells, and those stay still
+        const keep = new Set(w.fx.beam ? [w.fx.beam] : []);
+        for (const c of [...w.g.children]) if (!keep.has(c)) w.g.remove(c);
         // flat-colour models bake into one mesh; painted ones keep their own materials and textures
         if (ps.some((p) => p.mat && p.mat.map)) {
           const grp = new THREE.Group();
@@ -7499,13 +7550,17 @@ function workModel(w) {
         }
         scene.remove(w.sil);
         const sil = w.g.clone(true);
-        sil.traverse((o) => { if (o.isMesh) { o.material = SIL_MAT; o.castShadow = false; } });
+        const drop = [];
+        sil.traverse((o) => { if (o.isMesh) { if (o.userData.noSil) drop.push(o); else { o.material = SIL_MAT; o.castShadow = false; } } });
+        drop.forEach((o) => o.parent.remove(o));
         const skirt = new THREE.Mesh(wkBox(36, 30, 36), SIL_MAT);
         skirt.position.y = -15;
         sil.add(skirt);
+        if (w.fx.beam) w.farBeam = addSilBeam(sil, h);
         scene.add(sil);
         w.sil = sil;
         w.modelDone = true;
+        w.topY = h;
         // collision circle = how wide the model actually is near its foot
         let rr = 2.2;
         w.g.traverse((o) => {
@@ -7572,13 +7627,19 @@ function workTick(dt, t) {
     const d = Math.hypot(w.x - px, w.z - pz);
     w.g.visible = d < far;
     w.sil.visible = !w.g.visible && d < 460;
-    if (d > 300) continue;                      // out of sight: no animation owed
     const fx = w.fx;
-    if (fx.sails && w.stage >= 3) fx.sails.rotation.z += dt * 0.55;
     if (fx.beam && w.stage >= 3) {
-      fx.beam.visible = dayLight < 0.6;
+      if (fx.flash > 0) fx.flash -= dt;
+      fx.beam.visible = dayLight < 0.6 || fx.flash > 0;   // Look lights it once, even by day
+      if (fx.glow) fx.glow.visible = fx.beam.visible;
       if (fx.beam.visible) fx.beam.rotation.y += dt * 0.45;
     }
+    if (w.farBeam) {
+      w.farBeam.visible = w.sil.visible && dayLight < 0.6;
+      if (fx.beam) w.farBeam.rotation.y = fx.beam.rotation.y;
+    }
+    if (d > 300) continue;                      // out of sight: no animation owed
+    if (fx.sails && w.stage >= 3) fx.sails.rotation.z += dt * 0.55;
     if (fx.bell) {
       if (fx.ring > 0) { fx.ring = Math.max(0, fx.ring - dt * 0.12); fx.bell.rotation.x = Math.sin(t * 3.4) * 0.5 * fx.ring; }
       else if (fx.bell.rotation.x) fx.bell.rotation.x = 0;
