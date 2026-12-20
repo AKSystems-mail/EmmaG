@@ -37,3 +37,13 @@ Shipped models: `lighthouse`, `windmill`, `belltower`, `lookout` (the treehouse 
 20% of its height so its island base reads as a hill). `clocktower` and `chair` are still
 code-built. Textured models keep their own materials; flat-colour ones are baked to one
 mesh. The collision circle comes from how wide the model is near its foot (max 13 m). Tapping Look on a finished work lifts the camera to its top for five seconds; the lighthouse lantern glows and a two-armed beacon sweeps every night (and for a few seconds by day on Look), with a matching beacon on its far silhouette. Model-load swaps keep only the lighthouse light rig, so the models' own sails and bells are not doubled.
+
+**Site clearing and the pile:** each site is picked with the stone giant's kind of clearing —
+flat dry ground, no pond, stream (the pond's outlet counts), cave, hill foot, sleeping stone,
+the giant or another site within 26 m (it asks for 48 m of dry water clearance first, settles
+for 34, then 26, searching rings up to 110 m from the nominal spot), and no trees, rocks,
+bushes or crystals inside the ring. A finished work's camp moves with its site. Beside the
+signpost sits a pile of boards and bricks, the same heap at every site, built from
+`models/works/planks.glb` and `models/works/bricks.glb`; it is scaled to 74% after stage 1 and
+50% after stage 2 and hidden when the work is finished. `__w.workDbg()` (debug builds) prints
+each site's gap to pond, stream, cave, hill, stone and giant.

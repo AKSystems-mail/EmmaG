@@ -977,6 +977,10 @@ const GIANT_CLEAR = 18;    // metres kept clear of everything taller than a flow
 const GIANT_BIG = new Set(['tree', 'rock', 'bush', 'crystal']);   // flowers, tufts, grass, mush stay
 const GIANT_R = 3.4;       // his collision circle
 let GIANT_AT = null;
+// the great works keep the same kind of clearing: flat dry ground, well off the trail, no
+// pond, stream, cave, stone, hill or giant within reach, and no big scatter inside the ring
+const WORK_CLEAR = 26;     // metres kept clear round a site (the structure, its sign and its pile)
+let WORK_SPOTS = [];       // filled as the sites are picked (see the great works block)
 function giantClear(x, z, wet) {
   if (inWater(x, z, wet) || hillAt(x, z) > 0.05) return false;
   if (trailDist(x, z) < GIANT_CLEAR + 3) return false;
@@ -1058,7 +1062,8 @@ function genChunk(cx, cz) {
   // only the big stuff keeps out: the focus is him, not a mown ring
   const gs = giantAt();
   return { cx, cz, nodes: nodes.filter((n) =>
-    !GIANT_BIG.has(n.type) || Math.hypot(n.x - gs.x, n.z - gs.z) >= GIANT_CLEAR) };
+    !GIANT_BIG.has(n.type) || (Math.hypot(n.x - gs.x, n.z - gs.z) >= GIANT_CLEAR &&
+      WORK_SPOTS.every((w) => Math.hypot(n.x - w.x, n.z - w.z) >= WORK_CLEAR))) };
 }
 
 function rebuild() {
@@ -3300,11 +3305,10 @@ function updateObjective() {
     return;
   }
   objList = objectives();
-  // a gift she can collect right now outranks whatever she was walking to. The goal
-  // id is sticky, and the gift sat last in the list, so the last errands of a chain
-  // never showed up as the goal -- the Switch button was the only way to find them
-  if (objList[0].id === 'ask') objId = 'ask';
-  else if (!objId || !objList.some((o) => o.id === objId)) objId = objList[0].id;
+  // the gift is already first in the list; keeping the goal id sticky is all this needs,
+  // and it must not override a goal she picked herself (the Switch button and the map
+  // chips were dead while a gift was waiting, because this used to force 'ask')
+  if (!objId || !objList.some((o) => o.id === objId)) objId = objList[0].id;
   const o = objList.find((q) => q.id === objId) || objList[0];
   const d = Math.round(Math.hypot(o.x - player.position.x, o.z - player.position.z));
   el.innerHTML = `<b>${o.label}</b> · ${d}m${o.sub ? ` · ${o.sub}` : ''}`;
@@ -7427,31 +7431,48 @@ const WORK_DEFS = [
 const WORK_GAP = 350;
 const WORK_SOLID = [2.2, 5.5, 6.5, 7.5];
 
-// a site needs flat land: no pond, hill, cave or sleeping stone within reach
-function workClear(x, z) {
+// the same clearing rules as the stone giant, sized for a structure and its camp
+function workClear(x, z, wet) {
+  if (inWater(x, z, wet) || hillAt(x, z) > 0.05) return false;
+  // no trail check: the painted lanes repeat every 47 m across the whole world, so
+  // nothing 26 m wide can stand clear of them (the giant's check is the same way)
+  const gy = giantAt();
+  if (Math.hypot(gy.x - x, gy.z - z) < WORK_CLEAR + wet) return false;
+  if (WORK_SPOTS.some((o) => Math.hypot(o.x - x, o.z - z) < 200)) return false;
   const rx = Math.floor(x / R), rz = Math.floor(z / R);
   for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) {
     const ax = rx + dx, az = rz + dz;
-    const pd = pondFor(ax, az);
-    if (pd && Math.hypot(pd.x - x, pd.z - z) < pd.r * 1.2 + 9) return false;
-    const hl = hillFor(ax, az);
-    if (hl && Math.hypot(hl.x - x, hl.z - z) < hl.r + 11) return false;
+    const q = pondFor(ax, az);
+    if (q) {
+      if (Math.hypot(q.x - x, q.z - z) < q.r + wet) return false;
+      // no stream running across the site either
+      const [ux, uz] = streamDir(q);
+      const t = Math.min(q.r + 46, Math.max(q.r * 0.7, (x - q.x) * ux + (z - q.z) * uz));
+      if (Math.hypot(x - (q.x + ux * t), z - (q.z + uz * t)) < wet) return false;
+    }
     const cv = caveFor(ax, az);
-    if (cv && Math.hypot(cv.x - x, cv.z - z) < 20) return false;
+    if (cv && Math.hypot(cv.x - x, cv.z - z) < wet + 10) return false;
+    const hl = hillFor(ax, az);
+    if (hl && Math.hypot(hl.x - x, hl.z - z) < hl.r + WORK_CLEAR) return false;
     const s = spot(ax, az);
-    if (Math.hypot(s.x - x, s.z - z) < 10) return false;
+    if (Math.hypot(s.x - x, s.z - z) < WORK_CLEAR + 4) return false;
   }
   return true;
 }
 function workSite(nx, nz) {
-  for (let rr = 0; rr <= 110; rr += 8) {
-    const n = rr ? 8 : 1;
-    for (let k = 0; k < n; k++) {
-      const a = (k / n) * Math.PI * 2 + rr;
-      const x = nx + Math.cos(a) * rr, z = nz + Math.sin(a) * rr;
-      if (workClear(x, z)) return { x, z };
+  // wants 48 m of dry land all round, settles for 34, then the ring minimum
+  for (const wet of [48, 34, WORK_CLEAR]) {
+    for (let rr = 0; rr <= 110; rr += 8) {
+      const n = rr ? 8 : 1;
+      for (let k = 0; k < n; k++) {
+        const a = (k / n) * Math.PI * 2 + rr;
+        const x = nx + Math.cos(a) * rr, z = nz + Math.sin(a) * rr;
+        if (workClear(x, z, wet)) { WORK_SPOTS.push({ x, z }); return { x, z }; }
+      }
     }
   }
+  // ponytail: nothing in reach passed; take the nominal spot rather than none
+  WORK_SPOTS.push({ x: nx, z: nz });
   return { x: nx, z: nz };
 }
 
@@ -7488,6 +7509,11 @@ const WORKS = WORK_DEFS.map((def, i) => {
   // a signpost and a little ring of stones: the site is there before the build is
   wkPart(g, 0, wkBox(0.4, 2.6, 0.4), WC.wdD, 2.6, 1.3, 2.6);
   wkPart(g, 0, wkBox(2.4, 1.0, 0.18), 0xeadfc0, 2.6, 2.3, 2.6, { ry: 0.78 });
+  // the materials waiting beside the sign: boards and bricks, the same heap at every site
+  w.pile = new THREE.Group();
+  w.pile.position.set(-3.4, 0, 3.0);
+  w.pile.rotation.y = -0.4;
+  g.add(w.pile);
   scene.add(g);
   // the far silhouette: the same shape in flat horizon colour, fog-free. It
   // shows from outside the fog and the real model takes over once inside it.
@@ -7517,9 +7543,20 @@ function applyWork(w) {
   // the silhouette is the finished shape, even before a stone is laid: the goal on the horizon
   w.sil.traverse((o) => { if (o.userData.st !== undefined) o.visible = true; });
   w.solid.r = WORK_SOLID[w.stage];
+  pileFit(w);
 }
 WORKS.forEach(applyWork);
 WORKS.forEach(workModel);
+pileFill();
+// a finished work's camp sits at its foot: if the clearing moved a site, take its camp along
+for (const k of camps) {
+  const sc = save.camps[k.i];
+  if (!sc || !sc.work) continue;
+  const w = WORKS.find((q) => q.def.id === sc.work);
+  const cx = Math.round(w.x + 9), cz = Math.round(w.z + WORK_SOLID[3] + 9);
+  if (sc.x !== cx || sc.z !== cz) { sc.x = cx; sc.z = cz; k.x = cx; k.z = cz; k.g.position.set(cx, k.g.position.y, cz); }
+}
+persist();
 // finished art can come from a file: drop models/works/<id>.glb next to the app and
 // it replaces the built shape (silhouette included) once the last stage is done.
 // No file, no change: the code-built structure stands.
@@ -7577,6 +7614,41 @@ function workModel(w) {
   }).catch(() => {});
 }
 const nextWork = () => WORKS.find((w) => w.stage < 3);
+// The pile of materials waiting at each site: the two supplied art files (a board and a
+// brick patch), the same heap at every work. It shrinks with each stage and is gone once
+// the structure stands, so what is left of it reads as what is still to be built.
+const PILE = [
+  ['plank', -0.45, 0, 0, 0.06], ['plank', 0.38, 0, 0.05, -0.05],
+  ['plank', -0.05, 0.28, -0.38, 1.55], ['plank', 0.02, 0.28, 0.4, 1.5],
+  ['plank', 0, 0.56, 0, 0.7],
+  ['brick', 1.85, 0, 0.1, 0.12], ['brick', 1.9, 0.62, 0, -0.3],
+];
+let pileGeos = null;
+const pileMat = packMat();
+function pileFill() {
+  const one = (name, h) => new Promise((res) => new GLTFLoader().load(`models/works/${name}.glb`,
+    (gl) => { try { res(bake(fitAll(partsOf(gl), h))); } catch { res(null); } }, undefined, () => res(null)));
+  Promise.all([one('planks', 0.28), one('bricks', 0.62)]).then(([plank, brick]) => {
+    pileGeos = { plank, brick };
+    for (const w of WORKS) pileBuild(w);
+  });
+}
+function pileBuild(w) {
+  if (!pileGeos || !w.pile || w.pile.children.length) return;
+  for (const [k, x, y, z, ry] of PILE) {
+    const geo = pileGeos[k];
+    if (!geo) continue;
+    const m = new THREE.Mesh(geo, pileMat);
+    m.position.set(x, y, z); m.rotation.y = ry; m.castShadow = true; m.userData.noSil = true;
+    w.pile.add(m);
+  }
+  pileFit(w);
+}
+function pileFit(w) {
+  if (!w.pile) return;
+  w.pile.visible = w.stage < 3;
+  w.pile.scale.setScalar([1, 0.74, 0.5][w.stage] || 1);
+}
 const workUnlocked = (w) => w.i === 0 || WORKS[w.i - 1].stage >= 3;
 function workNeed(w) {
   const rec = w.def.recipe[w.stage] || [];
@@ -8104,5 +8176,26 @@ if (DBG) window.__w = {
   workTap: () => { interact(); return !!gate; },
   gateAns: () => { if (!gate) return null; const a = gate.p.answer; const el = [...chEl.querySelectorAll('button')].find((b) => b.textContent === String(a)); if (!el) return { err: 'no button', a }; const q = gate.p.q; answer(a, el); return { q, a }; },
   gateQ: () => (gate ? { q: gate.p.q, a: gate.p.answer, head: $('#gh').textContent } : null),
+  // clearance audit for the six sites: min gap to a pond shore, a stream, a cave, a hill
+  // foot, a sleeping stone and the giant (2 cells round each site)
+  workDbg: () => WORKS.map((w) => {
+    let pg = 1e9, sg = 1e9, cg = 1e9, hg = 1e9, og = 1e9;
+    const rx = Math.floor(w.x / R), rz = Math.floor(w.z / R);
+    for (let dz = -2; dz <= 2; dz++) for (let dx = -2; dx <= 2; dx++) {
+      const ax = rx + dx, az = rz + dz;
+      const q = pondFor(ax, az);
+      if (q) {
+        pg = Math.min(pg, Math.hypot(q.x - w.x, q.z - w.z) - q.r);
+        const [ux, uz] = streamDir(q);
+        for (let t = q.r * 0.7; t <= q.r + 46; t += 2) sg = Math.min(sg, Math.hypot(w.x - (q.x + ux * t), w.z - (q.z + uz * t)));
+      }
+      const cv = caveFor(ax, az); if (cv) cg = Math.min(cg, Math.hypot(cv.x - w.x, cv.z - w.z));
+      const hl = hillFor(ax, az); if (hl) hg = Math.min(hg, Math.hypot(hl.x - w.x, hl.z - w.z) - hl.r);
+      const s = spot(ax, az); og = Math.min(og, Math.hypot(s.x - w.x, s.z - w.z));
+    }
+    const g = giantAt();
+    return { id: w.def.id, x: +w.x.toFixed(1), z: +w.z.toFixed(1), pond: Math.round(pg), stream: Math.round(sg),
+      cave: Math.round(cg), hill: Math.round(hg), stone: Math.round(og), giant: Math.round(Math.hypot(g.x - w.x, g.z - w.z)) };
+  }),
   res: () => ({ ...save.res }),
 };
