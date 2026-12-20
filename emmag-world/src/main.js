@@ -7573,6 +7573,8 @@ function workModel(w) {
         // this one arrives as a floating island: sink its cone so it reads as a hill with a treehouse on top
         const sink = WORK_SINK[w.def.id] || 0;
         if (sink) for (const p of ps) p.geo.translate(0, -sink * h, 0);
+        // the throne file faces -x with its back at +x; turn it to face +z, where the road comes up
+        if (w.def.id === 'chair') for (const p of ps) p.geo.rotateY(Math.PI / 2);
         // the windmill's rotor and the belltower's bell pivot on their own so workTick can turn them
         const sp = spinSplit(w.def.id, ps, h);
         if (sp) ps.splice(0, ps.length, ...sp.stay);
