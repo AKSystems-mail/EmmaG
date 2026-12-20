@@ -3,6 +3,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { clone as skClone } from 'three/addons/utils/SkeletonUtils.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { makeProblem, stepLevel, MAX_LEVEL } from './math.js';
+import { spinSplit } from './spin.js';
 import { Sound } from './audio.js';
 
 const $ = (s) => document.querySelector(s);
@@ -7572,7 +7573,10 @@ function workModel(w) {
         // this one arrives as a floating island: sink its cone so it reads as a hill with a treehouse on top
         const sink = WORK_SINK[w.def.id] || 0;
         if (sink) for (const p of ps) p.geo.translate(0, -sink * h, 0);
-        // only the light rig is kept: the models bring their own sails and bells, and those stay still
+        // the windmill's rotor and the belltower's bell pivot on their own so workTick can turn them
+        const sp = spinSplit(w.def.id, ps, h);
+        if (sp) ps.splice(0, ps.length, ...sp.stay);
+        // only the light rig is kept: the models bring their own sails and bells
         const keep = new Set(w.fx.beam ? [w.fx.beam] : []);
         for (const c of [...w.g.children]) if (!keep.has(c)) w.g.remove(c);
         // flat-colour models bake into one mesh; painted ones keep their own materials and textures
@@ -7586,6 +7590,18 @@ function workModel(w) {
           w.g.add(m);
         }
         scene.remove(w.sil);
+        if (sp && sp.mov.length) {
+          const geo = bake(sp.mov); geo.computeBoundingBox();
+          const bb = geo.boundingBox, ctr = bb.getCenter(new THREE.Vector3());
+          const bell = w.def.id === 'belltower';            // the bell hangs from its crown
+          const piv = new THREE.Group();
+          piv.position.set(ctr.x, bell ? bb.max.y : ctr.y, ctr.z);   // the windmill turns about its hub
+          geo.translate(-piv.position.x, -piv.position.y, -piv.position.z);
+          const mm = new THREE.Mesh(geo, packMat()); mm.castShadow = true;
+          piv.add(mm); w.g.add(piv);
+          if (bell) { w.fx.bell = piv; w.fx.bellAxis = 'z'; w.fx.bellScale = 0.4; w.fx.bellIdle = 0.05; }
+          else w.fx.sails = piv;
+        }
         const sil = w.g.clone(true);
         const drop = [];
         sil.traverse((o) => { if (o.isMesh) { if (o.userData.noSil) drop.push(o); else { o.material = SIL_MAT; o.castShadow = false; } } });
@@ -7713,8 +7729,9 @@ function workTick(dt, t) {
     if (d > 300) continue;                      // out of sight: no animation owed
     if (fx.sails && w.stage >= 3) fx.sails.rotation.z += dt * 0.55;
     if (fx.bell) {
-      if (fx.ring > 0) { fx.ring = Math.max(0, fx.ring - dt * 0.12); fx.bell.rotation.x = Math.sin(t * 3.4) * 0.5 * fx.ring; }
-      else if (fx.bell.rotation.x) fx.bell.rotation.x = 0;
+      if (fx.ring > 0) fx.ring = Math.max(0, fx.ring - dt * 0.12);
+      const amp = fx.ring > 0 ? 0.5 * fx.ring * (fx.bellScale || 1) : (fx.bellIdle || 0);
+      fx.bell.rotation[fx.bellAxis || 'x'] = amp ? Math.sin(t * 3.4) * amp : 0;
     }
     if (fx.hands && w.stage >= 3) {
       if (t - fx.clockT > 0.5) {
@@ -8169,6 +8186,7 @@ if (DBG) window.__w = {
   // great works: where the six sites landed, how far along each is, and a way to jump there
   works: () => WORKS.map((w) => ({ id: w.def.id, x: +w.x.toFixed(1), z: +w.z.toFixed(1), stage: w.stage,
     vis: [w.g.visible, w.sil.visible], kids: w.g.children.length, solid: w.solid.r, model: !!w.modelDone,
+    spin: w.fx.sails ? +w.fx.sails.rotation.z.toFixed(3) : w.fx.bell ? +w.fx.bell.rotation[w.fx.bellAxis || 'x'].toFixed(3) : null,
     box: (() => { const b = new THREE.Box3().setFromObject(w.g); return [b.min.toArray().map((v) => +v.toFixed(1)), b.max.toArray().map((v) => +v.toFixed(1))]; })() })),
   workGo: (i, back = 3, pitch = 0.12) => { const w = WORKS[i]; player.position.set(w.x, 0, w.z + back + w.solid.r); player.rotation.y = Math.PI; camYaw = 0; camPitch = pitch; introT = -1; const cp = Math.cos(pitch) * camDist; camera.position.set(w.x, 1.25 + Math.sin(pitch) * camDist, w.z + back + w.solid.r + cp); return { x: +w.x.toFixed(1), z: +w.z.toFixed(1), stage: w.stage }; },
   workSet: (i, st) => { const w = WORKS[i]; w.stage = Math.max(0, Math.min(3, st)); save.works[i] = w.stage; applyWork(w); persist(); return w.stage; },
