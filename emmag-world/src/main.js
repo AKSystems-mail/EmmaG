@@ -7229,6 +7229,18 @@ const wkCyl = (rt, rb, h, n = 8) => new THREE.CylinderGeometry(rt, rb, h, n);
 const wkBox = (w, h, d) => new THREE.BoxGeometry(w, h, d);
 const wkCone = (r, h, n = 8) => new THREE.ConeGeometry(r, h, n);
 const wkBall = (r, w = 7, h = 5) => new THREE.SphereGeometry(r, w, h);
+// a light cone: open-ended, vertex colour 1 at the lamp fading to black at the far end
+// (additive blending reads black as nothing, so there is no hard edge or end disc)
+function beamCone(r, len, n = 10) {
+  const geo = new THREE.ConeGeometry(r, len, n, 1, true).translate(0, -len / 2, 0);
+  const pos = geo.attributes.position, col = new Float32Array(pos.count * 3);
+  for (let i = 0; i < pos.count; i++) {
+    const k = Math.pow(Math.max(0, Math.min(1, 1 + pos.getY(i) / len)), 1.6);
+    col[i * 3] = col[i * 3 + 1] = col[i * 3 + 2] = k;
+  }
+  geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  return geo;
+}
 const WM = new Map();
 const wkM = (c, o) => {
   const k = c + '|' + (o ? JSON.stringify(o) : '');
@@ -7274,9 +7286,9 @@ function buildLighthouse(g) {
   wkPart(g, 3, wkCone(3.6, 6.2, 8), WC.rf, 0, 41.1, 0);
   wkPart(g, 3, wkBall(0.7, 5, 4), WC.gd, 0, 44.6, 0);
   const pivot = wkGroup(g, 3, 0, 35.8, 0);
-  const beamMat = new THREE.MeshBasicMaterial({ color: 0xfff2b0, transparent: true, opacity: 0.3, depthWrite: false,
-    side: THREE.DoubleSide, blending: THREE.AdditiveBlending, fog: false });
-  const beam = wkPart(pivot, 3, wkCone(4, 80, 10).translate(0, -40, 0), beamMat, 0, 0, 0, { noSil: true, noSh: true });
+  const beamMat = new THREE.MeshBasicMaterial({ color: 0xfff2b0, transparent: true, opacity: 0.34, depthWrite: false,
+    side: THREE.DoubleSide, blending: THREE.AdditiveBlending, fog: false, vertexColors: true });
+  const beam = wkPart(pivot, 3, beamCone(7, 80, 12), beamMat, 0, 0, 0, { noSil: true, noSh: true });
   beam.rotation.z = Math.PI / 2;
   // two arms, opposite: a sweeping beacon always shows one wherever she stands
   const beam2 = new THREE.Mesh(beam.geometry, beamMat);
@@ -7482,13 +7494,15 @@ if (!Array.isArray(save.works)) save.works = [];
 const SIL_MAT = new THREE.MeshBasicMaterial({ color: 0x88a6b8, fog: false });
 const FAR_BEAM_MAT = new THREE.MeshBasicMaterial({ color: 0xfff2b0, transparent: true, opacity: 0.55, depthWrite: false,
   side: THREE.DoubleSide, blending: THREE.AdditiveBlending, fog: false });
+// the far beam cone fades out the same way as the near one (the plain FAR_BEAM_MAT has no colour attribute for the balls)
+const FAR_CONE_MAT = FAR_BEAM_MAT.clone(); FAR_CONE_MAT.vertexColors = true;
 // the night beam on the far silhouette: a finished lighthouse still shows from beyond the fog
 function addSilBeam(sil, h) {
   const p = new THREE.Group();
   p.position.y = h * 0.78;
   const make = () => {
     const g2 = new THREE.Group();
-    const m = new THREE.Mesh(wkCone(4.5, 110, 12).translate(0, -55, 0), FAR_BEAM_MAT);
+    const m = new THREE.Mesh(beamCone(8, 110, 12), FAR_CONE_MAT);
     m.rotation.z = Math.PI / 2;
     g2.add(m);
     return g2;
