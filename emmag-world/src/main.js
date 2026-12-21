@@ -2062,13 +2062,29 @@ function streamDir(pd) {
 
 // where the stream's run ends: short of the next pond, or short of the giant
 function streamB0(pd, ux, uz) {
-  // 18-46 m, fixed per pond: an even 46 everywhere made every roadside the same
-  let b0 = pd.r + 18 + (hash2(pd.x, pd.z, 7) / 4294967296) * 28;
+  // the old 46 m reach is the ceiling now; each stream rolls a shorter run (6-46 m)
+  let b0 = pd.r + 6 + (hash2(pd.x, pd.z, 11) / 4294967296) ** 1.4 * 40;
+  const a0 = pd.r * 0.7;
   for (const o of ponds.values()) {
     if (o === pd) continue;
     const rx = o.x - pd.x, rz = o.z - pd.z;
     const along = rx * ux + rz * uz, across = Math.abs(-rx * uz + rz * ux);
     if (along > 4 && across < o.r + 4) b0 = Math.min(b0, along - o.r - 4);
+  }
+  // never run across another pond's stream (the X in the road): the stream with
+  // less left past the crossing stops 3.5 m short of it, so the pair cannot cross
+  const [prx, prz] = pd.key.split(',').map(Number);
+  for (let ax = prx - 2; ax <= prx + 2; ax++) for (let az = prz - 2; az <= prz + 2; az++) {
+    const q = pondFor(ax, az);
+    if (!q || !q.wet || q.key === pd.key) continue;
+    const qa = q.r * 0.7, qb = q.r + 46;
+    const [vx, vz] = streamDir(q);
+    const den = ux * vz - uz * vx;
+    if (Math.abs(den) < 0.08) continue;                 // parallel: no crossing
+    const rx = q.x - pd.x, rz = q.z - pd.z;
+    const t = (rx * vz - rz * vx) / den, s = (rx * uz - rz * ux) / den;
+    if (t < a0 + 1 || s < qa + 1 || t > b0 + 3 || s > qb + 3) continue;
+    if (b0 - t <= qb - s) b0 = Math.min(b0, t - 3.5);
   }
   if (giant) {
     const rx = giant.x - pd.x, rz = giant.z - pd.z;
@@ -3938,10 +3954,17 @@ function pondExtras(pd) {
   const bankR = mk(new THREE.BoxGeometry(1.1, 0.12, bl), mat({ color: 0xcbb98b }), bm, 1.9, 0.06);
   const frillL = mk(new THREE.BoxGeometry(0.22, 0.02, bl), foamMat, bm, -1.3, 0.12);
   const frillR = mk(new THREE.BoxGeometry(0.22, 0.02, bl), foamMat, bm, 1.3, 0.12);
-  // waterfall: a heap of boulders the stream spills over, not a wall of stone
+  // waterfall: a heap of boulders the stream spills over — three formations,
+  // picked per pond, so every fall is not the same pile
+  const FALL_HEAPS = [
+    [[0,0,1.9],[1.1,-1.5,1.35],[-1.2,1.4,1.45],[2.1,0.9,1.1],[-2.2,-0.9,1.15],[0.5,2.2,1.0],[-0.8,-2.3,1.05],[2.7,-1.9,0.9],[-2.9,1.8,0.95],[1.7,-0.4,1.2]],
+    [[0,-0.6,2.2],[-1.7,0.5,1.6],[1.6,-0.9,1.5],[-2.8,1.7,1.15],[2.5,1.3,1.1],[0.4,2.4,1.0],[-1.0,-2.4,1.1],[2.9,-1.6,0.9],[-2.7,-1.3,0.95]],
+    [[0,0,2.4],[0.3,-1.5,1.4],[-0.5,1.4,1.35],[1.9,0.4,1.2],[-1.9,-0.4,1.2],[1.1,1.9,1.0],[-1.3,-1.9,1.05],[2.5,1.5,0.9],[-2.4,1.7,0.9],[2.2,-1.6,0.85],[-2.2,-1.7,0.8]],
+  ];
+  const heap = FALL_HEAPS[hash2(pd.x, pd.z, 23) % 3];
   const wall = new THREE.Group();
   pd.fallRocks = [];   // real stone: the push-out reads these, see pushOut
-  for (const [dn, dd, sz] of [[0,0,1.9],[1.1,-1.5,1.35],[-1.2,1.4,1.45],[2.1,0.9,1.1],[-2.2,-0.9,1.15],[0.5,2.2,1.0],[-0.8,-2.3,1.05],[2.7,-1.9,0.9],[-2.9,1.8,0.95],[1.7,-0.4,1.2]]) {
+  for (const [dn, dd, sz] of heap) {
     const r = new THREE.Mesh(new THREE.DodecahedronGeometry(sz, 0), mat({ color: (dn * 3 + dd) % 2 ? 0x8c9199 : 0x7b818a, flatShading: true }));
     r.position.set(pd.x + ux * (b0 + 1 + dn) + nx * dd, 0.24 + sz * 0.62, pd.z + uz * (b0 + 1 + dn) + nz * dd);
     r.rotation.set(dn * 0.5, Math.atan2(ux, uz) + dd * 0.4, dd * 0.35);
