@@ -30,7 +30,7 @@ const cacheKit = (s) => { let h = 7; for (const ch of s) h = (h * 31 + ch.charCo
 const ICON = { wood: 'Wood', stone: 'Stone', bloom: 'Bloom', spark: 'Spark' };
 const GATHER = { tree: 'wood', rock: 'stone', flower: 'bloom', crystal: 'spark' };
 // regrow per resource: wood is slowest, bloom (the child's favourite) fastest
-const TAKEDOWN = { wood: 45000, stone: 30000, bloom: 15000, spark: 25000 };
+const TAKEDOWN = { wood: 90000, stone: 60000, bloom: 30000, spark: 45000 };
 const isGone = (n, now = performance.now()) => {
   const t = takenAt.get(n.id);
   return !!t && now - t < TAKEDOWN[GATHER[n.type]];
@@ -3369,7 +3369,7 @@ let gate = null;
 const gateEl = $('#gate'), qEl = $('#q'), chEl = $('#choices'), fbEl = $('#fb');
 let hedge = null;
 
-function openGate(lm) {
+function openGate(lm, lv = 0) {
   if (gate) return;
   if (!inCave && !lm.quiet) {
     hedge = makeHedge();
@@ -3379,7 +3379,7 @@ function openGate(lm) {
     burst(new THREE.Vector3(lm.x, 0, lm.z), 0x8ff0b0, 18, 4);
   }
   const [res, need] = lm.req || [];
-  const level = save.mathLvl || 0;
+  const level = Math.max(save.mathLvl || 0, lv);
   const p = makeProblem(level, lm.plain ? { bias: 0.15 } : { res, have: save.res[res], need, bias: 0.8 });
   gate = { lm, p, misses: 0, onPass: lm.onPass };
   $('#gh').textContent = lm.head || (lm.plain ? 'The door asks one question' : p.kind === 'word-sub'
@@ -3550,7 +3550,8 @@ function interact() {
     if (lm.done) return;
     const [type, need] = lm.req;
     if (save.res[type] >= need) {
-      openGate(lm);          // charged on the pass, not here: tapping Wake twice used to pay twice
+      // every two stones she wakes bumps the floor a level; the streak level can still be ahead
+      openGate(lm, Math.min(MAX_LEVEL, Math.floor(save.restored.length / 2)));   // charged on the pass, not here: tapping Wake twice used to pay twice
     } else {
       toast(`Bring me ${need} ${LABEL[type]}${need > 1 ? 's' : ''} — you have ${save.res[type]}.`);
       sfx.blip(330, 0.2, 'sine', 0.14);

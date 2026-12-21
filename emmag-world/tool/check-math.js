@@ -130,4 +130,13 @@ assert.equal(st.lvl, 0, 'never below zero');
 assert.deepEqual(stepLevel(3, 2, 1, 'sloppy'), { lvl: 3, streak: 0, miss: 1 }, 'sloppy keeps the level');
 assert.deepEqual(stepLevel(3, 2, 2, 'wrong'), { lvl: 2, streak: 0, miss: 0 }, 'third miss drops');
 
+// bag word problems replace only the add/sub kinds: levels without one never get a word problem
+for (const lv of [4, 5, 7, 8]) {
+  for (let i = 0; i < 1000; i++) {
+    const p = makeProblem(lv, { ...bag, bias: 1 });
+    assert.ok(!/^word-/.test(p.kind), `word problem on a level with no add/sub: L${lv} ${p.q}`);
+  }
+}
+assert.ok(Array.from({ length: 300 }, () => makeProblem(0, { ...bag, bias: 1 }).kind).some((k) => k.startsWith('word-')), 'bag word problems still appear on add/sub kinds');
+
 console.log(`math: ${(MAX_LEVEL + 1) * 4000 + 3000} problems OK across ${MAX_LEVEL + 1} levels`);

@@ -41,6 +41,7 @@ export function stepLevel(lvl, streak, miss, kind) {
 }
 
 const NAMES = { wood: 'twigs', stone: 'stones', bloom: 'flowers', spark: 'sparkles' };
+const WORDY = new Set(['add20', 'sub20', 'add100', 'sub100', 'add100r', 'sub100r', 'big', 'bigsub']);
 
 export function makeProblem(level = 0, ctx = {}, rand = Math.random) {
   const lv = Math.max(0, Math.min(PLAN.length - 1, level | 0));
@@ -215,10 +216,12 @@ export function makeProblem(level = 0, ctx = {}, rand = Math.random) {
     hint = `Count by ${c}s: ${Array.from({ length: r }, (_, k) => c * (k + 1)).join(', ')}.`;
   }
 
-  // word problems built from her real bag, so the maths is about the game
+  // word problems built from her real bag, so the maths is about the game — but only
+  // on the add/sub kinds: swapping them in regardless of kind made every stone gate
+  // a subtraction question, whatever her level
   const res = ctx.res, have = ctx.have | 0, need = ctx.need | 0;
   let kindOut = kind;
-  if (res && NAMES[res] && rand() < (ctx.bias ?? 0.45)) {
+  if (res && NAMES[res] && WORDY.has(kind) && rand() < (ctx.bias ?? 0.45)) {
     const things = NAMES[res];
     if (need > have) {
       q = `You need ${need} ${things} for this build. You have ${have}. How many more?`;
