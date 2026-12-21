@@ -7514,6 +7514,15 @@ const WORKS = WORK_DEFS.map((def, i) => {
   w.pile = new THREE.Group();
   w.pile.position.set(-3.4, 0, 3.0);
   w.pile.rotation.y = -0.4;
+  // a soft contact shadow under the heap: at night the bright snow showed through the
+  // gaps and the boards read as hovering (same blob the characters use)
+  for (const [bx, bs] of [[-0.04, 3.1], [1.87, 2.3]]) {
+    const sh = new THREE.Mesh(new THREE.PlaneGeometry(bs, bs * 0.86), new THREE.MeshBasicMaterial({
+      map: dotTex, color: 0x1a1020, transparent: true, opacity: 0.42, depthWrite: false,
+    }));
+    sh.rotation.x = -Math.PI / 2; sh.position.set(bx, 0.02, 0); sh.renderOrder = 1; sh.userData.noSil = true;
+    w.pile.add(sh);
+  }
   g.add(w.pile);
   scene.add(g);
   // the far silhouette: the same shape in flat horizon colour, fog-free. It
@@ -7636,9 +7645,9 @@ const nextWork = () => WORKS.find((w) => w.stage < 3);
 // brick patch), the same heap at every work. It shrinks with each stage and is gone once
 // the structure stands, so what is left of it reads as what is still to be built.
 const PILE = [
-  ['plank', -0.45, 0, 0, 0.06], ['plank', 0.38, 0, 0.05, -0.05],
+  ['plank', -0.39, 0, 0, 0.06], ['plank', 0.39, 0, 0.05, -0.05],
   ['plank', -0.05, 0.28, -0.38, 1.55], ['plank', 0.02, 0.28, 0.4, 1.5],
-  ['plank', 0, 0.56, 0, 0.7],
+  ['plank', 0, 0.56, 0, 0.24],
   ['brick', 1.85, 0, 0.1, 0.12], ['brick', 1.9, 0.62, 0, -0.3],
 ];
 let pileGeos = null;
@@ -7652,7 +7661,8 @@ function pileFill() {
   });
 }
 function pileBuild(w) {
-  if (!pileGeos || !w.pile || w.pile.children.length) return;
+  if (!pileGeos || !w.pile || w.pile.userData.built) return;
+  w.pile.userData.built = true;
   for (const [k, x, y, z, ry] of PILE) {
     const geo = pileGeos[k];
     if (!geo) continue;
