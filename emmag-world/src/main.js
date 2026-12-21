@@ -7551,8 +7551,9 @@ const WORKS = WORK_DEFS.map((def, i) => {
 function applyWork(w) {
   const show = (o) => { if (o.userData.st !== undefined) o.visible = o.userData.st <= w.stage; };
   w.g.traverse(show);
-  // the silhouette is the finished shape, even before a stone is laid: the goal on the horizon
-  w.sil.traverse((o) => { if (o.userData.st !== undefined) o.visible = true; });
+  // the far silhouette is only what has been built so far: stage 0 is just the
+  // signpost, each finished part adds its own shape to the horizon
+  w.sil.traverse((o) => { if (o.userData.st !== undefined) o.visible = o.userData.st <= w.stage; });
   w.solid.r = WORK_SOLID[w.stage];
   pileFit(w);
 }
@@ -7736,7 +7737,7 @@ function workTick(dt, t) {
       if (fx.beam.visible) fx.beam.rotation.y += dt * 0.45;
     }
     if (w.farBeam) {
-      w.farBeam.visible = w.sil.visible && dayLight < 0.6;
+      w.farBeam.visible = w.sil.visible && w.stage >= 3 && dayLight < 0.6;
       if (fx.beam) w.farBeam.rotation.y = fx.beam.rotation.y;
     }
     if (d > 300) continue;                      // out of sight: no animation owed
