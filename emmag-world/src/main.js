@@ -2880,7 +2880,7 @@ const basketAt = (c) => ({ x: c.x + 4.9, z: c.z + 3.6 });   // where makeCamp pa
 let riding = null;
 
 function startRide(to) {
-  if (riding || !to || !to.balloon) return;
+  if (riding || flying || !to || !to.balloon) return;
   const here = player.position;
   const from = camps.filter((c) => c.balloon).sort((a, b) =>
     Math.hypot(a.x - here.x, a.z - here.z) - Math.hypot(b.x - here.x, b.z - here.z))[0];
@@ -2930,6 +2930,181 @@ function rideTick(dt) {
     sfx.chime();
     riding = null;
   }
+}
+
+// ---------------------------------------------------------------- paper plane
+// Unlocks with the second finished structure: a "Fly" entry turns up in the camp
+// menu at the foot of each finished one. Same stick as walking -- left/right
+// turns, pushing forward climbs, letting go sinks. Updrafts are wound visibly
+// into the air along the way; stray past 90 degrees off the line for two
+// seconds and the wind sets the plane down; she starts again from the camp she
+// left.
+const FLY_SPEED = 22, FLY_TURN = 0.85, FLY_CLIMB = 5.5, FLY_SINK = 1.9, FLY_LIFT = 11;
+const FLY_YELLOW = Math.PI / 3, FLY_RED = Math.PI / 2;
+let flying = null, planeG = null;
+const _flyCam = new THREE.Vector3(), _flyTgt = new THREE.Vector3(), _flyCf = new THREE.Vector3(),
+  _flyCr = new THREE.Vector3(), _flyCu = new THREE.Vector3(), FLY_UPV = new THREE.Vector3(0, 1, 0);
+
+const builtWorks = () => WORKS.filter((w) => w.stage >= 3);
+// the camp at the foot of a finished work (buildWork parks it 9 m out from the site)
+const workCampAt = (w) => camps.find((c) => save.camps[c.i] && save.camps[c.i].work === w.def.id)
+  || { x: Math.round(w.x + 9), z: Math.round(w.z + WORK_SOLID[3] + 9), i: w.i };
+function flySite(c) {
+  if (builtWorks().length < 2) return null;
+  const id = save.camps[c.i] && save.camps[c.i].work;
+  return (id && WORKS.find((w) => w.def.id === id && w.stage >= 3)) || null;
+}
+function openFlyMenu(fromW) {
+  openMenu('Fly to…', builtWorks().filter((w) => w !== fromW)
+    .map((w) => ({ label: w.def.name, fn: () => startFlight(fromW, w) })));
+}
+
+function ensurePlane() {
+  if (planeG) return;
+  const g = new THREE.Group();
+  // one big folded dart, nose +z: 7.8 m nose to tail, 7.6 m across
+  const N = [0, 0.07, 4.5], R = [0, 0.5, -3.3], L = [-3.8, -0.4, -3.0], Rt = [3.8, -0.4, -3.0], B = [0, -1.2, -3.0];
+  const wings = new THREE.BufferGeometry();
+  wings.setAttribute('position', new THREE.Float32BufferAttribute([...N, ...L, ...R, ...N, ...R, ...Rt], 3));
+  wings.computeVertexNormals();
+  const keel = new THREE.BufferGeometry();
+  keel.setAttribute('position', new THREE.Float32BufferAttribute([...N, ...B, ...R], 3));
+  keel.computeVertexNormals();
+  g.add(new THREE.Mesh(wings, new THREE.MeshLambertMaterial({ color: 0xf3e9c8, emissive: 0x2b2820, flatShading: true, side: THREE.DoubleSide })));
+  g.add(new THREE.Mesh(keel, new THREE.MeshLambertMaterial({ color: 0xd2c8a8, emissive: 0x24211a, flatShading: true, side: THREE.DoubleSide })));
+  g.rotation.order = 'YXZ';
+  g.visible = false;
+  scene.add(g);
+  planeG = g;
+}
+
+function makeDrafts(drafts) {
+  const g = new THREE.Group();
+  const white = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.5, depthWrite: false });
+  drafts.forEach((d, i) => {
+    const dg = new THREE.Group();
+    dg.position.set(d.x, 0, d.z);
+    for (let k = 0; k < 2; k++) {                     // two strands of the spiral
+      const pts = [];
+      for (let j = 0; j <= 20; j++) {
+        const a = j / 20 * Math.PI * 3 + k * Math.PI, y = 0.8 + j / 20 * 26;
+        pts.push(new THREE.Vector3(Math.cos(a) * d.r * 0.45, y, Math.sin(a) * d.r * 0.45));
+      }
+      dg.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 36, 0.15, 4, false), white));
+    }
+    g.add(dg);
+  });
+  scene.add(g);
+  return g;
+}
+
+function startFlight(fromW, toW) {
+  if (flying || riding || inBoat || inCave || bigOpen || gate) return;
+  const a = workCampAt(fromW), b = workCampAt(toW);
+  const yaw = Math.atan2(b.x - a.x, b.z - a.z);
+  // 2-4 updrafts along the line, off to either side, never on top of the start
+  const n = 2 + (hash2(Math.round(fromW.x), Math.round(fromW.z), 71 + toW.i) % 3);
+  const drafts = [];
+  for (let i = 0; i < n; i++) {
+    const f = (i + 0.5) / n + ((hash2(i, fromW.i, 83) % 40) - 20) / 20 * (0.35 / n);
+    const side = ((hash2(i, toW.i, 89) % 2) ? 1 : -1) * (10 + hash2(i, fromW.i, 97) % 24);
+    drafts.push({
+      x: a.x + (b.x - a.x) * f + Math.cos(yaw) * side,
+      z: a.z + (b.z - a.z) * f - Math.sin(yaw) * side,
+      r: 9 + hash2(i, fromW.i + toW.i, 101) % 5,
+    });
+  }
+  ensurePlane();
+  const gy0 = groundAt(a.x, a.z, 0.2);
+  const toGy = groundAt(b.x + 2, b.z - 2, 10) + 1.3;
+  flying = { phase: 'rise', t: 0, x: a.x, y: gy0 + 0.2, z: a.z, yaw, gy0, toGy, vy: 0, roll: 0, pitch: 0, speed: 5,
+    fromW, toW, fromC: a, toC: b, off: 0, offT: 0, drafts, draftGrp: makeDrafts(drafts) };
+  planeG.visible = true;
+  $('#flyArrow').hidden = false;
+  promptEl.hidden = true; actEl.hidden = true; near = null;
+  sfx.blip(300, 0.9, 'sine', 0.10);
+}
+
+function flyCut(f, after) { $('#fade').classList.add('on'); f.phase = 'cut'; f.t = 0; f.after = after; }
+function flyEnd(f) {
+  $('#fade').classList.remove('on');
+  $('#flyArrow').hidden = true;
+  planeG.visible = false;
+  scene.remove(f.draftGrp);
+  f.draftGrp.traverse((o) => { if (o.geometry) o.geometry.dispose(); });
+  flying = null;
+}
+
+function flightTick(dt, t) {
+  const f = flying, to = f.toC;
+  f.t += dt;
+  const sx = clamp(input.x + (keys.has('d') || keys.has('arrowright') ? 1 : 0) - (keys.has('a') || keys.has('arrowleft') ? 1 : 0), -1, 1);
+  const up = input.y < -0.35 || keys.has('w') || keys.has('arrowup');
+  if (f.phase === 'rise') {
+    const u = Math.min(1, f.t / 1.8), e = 1 - (1 - u) ** 2;
+    f.y = f.gy0 + 0.2 + e * 26; f.speed = 5 + e * (FLY_SPEED - 5);
+    f.x += Math.sin(f.yaw) * f.speed * dt; f.z += Math.cos(f.yaw) * f.speed * dt;
+    if (u >= 1) { f.phase = 'cruise'; f.t = 0; }
+  } else if (f.phase === 'cruise') {
+    f.yaw += sx * FLY_TURN * dt;
+    const draft = f.drafts.some((d) => Math.hypot(f.x - d.x, f.z - d.z) < d.r && f.y < 70);
+    f.vy += ((draft ? FLY_LIFT : up ? FLY_CLIMB : -FLY_SINK) - f.vy) * Math.min(1, dt * 2.5);
+    f.y = Math.min(88, f.y + f.vy * dt);
+    f.speed += (FLY_SPEED - f.speed) * Math.min(1, dt * 1.2);
+    f.x += Math.sin(f.yaw) * f.speed * dt; f.z += Math.cos(f.yaw) * f.speed * dt;
+    const dx = to.x + 2 - f.x, dz = to.z - 2 - f.z, d = Math.hypot(dx, dz);
+    f.dist = d;
+    f.off = Math.abs(((Math.atan2(dx, dz) - f.yaw + Math.PI * 3) % (Math.PI * 2)) - Math.PI);
+    f.offT = f.off > FLY_RED ? f.offT + dt : Math.max(0, f.offT - dt * 2);
+    if (d < 20 || (d < 60 && dx * Math.sin(f.yaw) + dz * Math.cos(f.yaw) < 0)) {
+      f.phase = 'land'; f.t = 0; f.sx = f.x; f.sy = f.y; f.sz = f.z;
+      sfx.blip(560, 0.5, 'sine', 0.08);
+    } else if (f.offT > 2 || f.y <= groundAt(f.x, f.z, 60) + 3.5) {
+      // turned too far off the line (or let herself sink too low): down she goes
+      f.phase = 'fall'; f.t = 0; f.vy = Math.min(f.vy, -6);
+      toast(f.offT > 2 ? 'Too far off course — the wind sets the plane down.' : 'Down in the meadow.');
+      sfx.blip(260, 0.6, 'sine', 0.12);
+    }
+  } else if (f.phase === 'land') {
+    const u = Math.min(1, f.t / 1.3), e = u * u * (3 - 2 * u);
+    f.x = f.sx + (to.x + 2 - f.sx) * e; f.z = f.sz + (to.z - 2 - f.sz) * e; f.y = f.sy + (f.toGy - f.sy) * e;
+    f.vy = 0;
+    if (u >= 1) flyCut(f, () => {
+      player.position.set(to.x + 1.6, 0, to.z - 1.5); player.rotation.y = f.yaw;
+      fluffy.position.set(to.x + 2.4, 0, to.z - 1.1);
+      toast(`Landed at ${f.toW.def.name} ✈️`); sfx.chime();
+    });
+  } else if (f.phase === 'fall') {
+    f.vy += (-10 - f.vy) * Math.min(1, dt * 3); f.y += f.vy * dt;
+    f.speed *= Math.max(0, 1 - dt * 0.8);
+    f.x += Math.sin(f.yaw) * f.speed * dt; f.z += Math.cos(f.yaw) * f.speed * dt;
+    const gy = groundAt(f.x, f.z, 60) + 0.6;
+    if (f.y <= gy) { f.y = gy; f.phase = 'down'; f.t = 0; toast(`Set down — back to ${f.fromW.def.name}.`); sfx.blip(300, 0.4, 'sine', 0.1); }
+  } else if (f.phase === 'down') {
+    if (f.t > 1.4) flyCut(f, () => {
+      player.position.set(f.fromC.x + 1.6, 0, f.fromC.z - 1.5); player.rotation.y = Math.PI;
+      fluffy.position.set(f.fromC.x + 2.4, 0, f.fromC.z - 1.1);
+      toast(`Try again from ${f.fromW.def.name}.`);
+    });
+  } else if (f.phase === 'cut' && f.t > 0.32) {
+    const after = f.after;
+    flyEnd(f);
+    after();
+    return;
+  }
+  if (!flying) return;
+  // ride: the plane, both riders and the winding drafts -- last word this frame
+  const fx = Math.sin(f.yaw), fz = Math.cos(f.yaw);
+  // Fluffy rides beside her on the left wing so the chase camera sees both
+  fluffy.position.set(f.x - fx * 0.25 - fz * 1.2, f.y + 0.24, f.z - fz * 0.25 + fx * 1.2);
+  const pitchT = f.phase === 'rise' || f.phase === 'cruise' ? clamp(-f.vy * 0.04, -0.22, 0.22) : f.phase === 'fall' ? 0.3 : 0.12;
+  f.pitch += (pitchT - f.pitch) * Math.min(1, dt * 3);
+  f.roll += ((f.phase === 'cruise' ? -sx * 0.45 : 0) - f.roll) * Math.min(1, dt * 3);
+  planeG.position.set(f.x, f.y, f.z);
+  planeG.rotation.set(f.pitch, f.yaw, f.roll);
+  player.position.set(f.x - fx * 0.55, f.y + 0.3, f.z - fz * 0.55);
+  player.rotation.y = f.yaw;
+  f.draftGrp.children.forEach((dg, i) => { dg.rotation.y = t * 1.4 + i; dg.position.y = Math.sin(t * 1.2 + i) * 0.4; });
 }
 
 // ---------------------------------------------------------------- painting
@@ -3526,7 +3701,9 @@ function interact() {
   } else if (near.kind === 'camp') {
     const c = near.c, cn = save.names[`camp${c.i}`] || 'Camp';
     const sub = (label, items) => ({ label, fn: () => openMenu(`${cn} · ${label}`, items) });
+    const wk = flySite(c);
     openMenu(cn, [
+      ...(wk ? [{ label: 'Fly', fn: () => openFlyMenu(wk) }] : []),
       ...(c.balloon && c.balloon.visible ? [{ label: 'Ride the balloon', fn: () => openGate({ x: c.x, z: c.z, plain: true, quiet: true, head: 'The balloon asks one question', onPass: openTeleport }) }] : []),
       sub('Decorate', [
         { label: 'Decorate this camp', fn: () => decorateCamp(c) },
@@ -3586,6 +3763,7 @@ function interact() {
 }
 
 function updateNear() {
+  if (flying) { promptEl.hidden = true; actEl.hidden = true; near = null; return; }
   let best = null, bd = 3.1;
   const px = player.position.x, pz = player.position.z;
   if (giant && Math.hypot(giant.x - px, giant.z - pz) < 6.5) {
@@ -6599,7 +6777,7 @@ function tick() {
   if (keys.has('s') || keys.has('arrowdown')) my += 1;
   if (keys.has('a') || keys.has('arrowleft')) mx -= 1;
   if (keys.has('d') || keys.has('arrowright')) mx += 1;
-  if (asleep || bigOpen || gate || riding || !$('#paint').hidden) { mx = 0; my = 0; }
+  if (asleep || bigOpen || gate || riding || flying || !$('#paint').hidden) { mx = 0; my = 0; }
   if (fishing || mini || skipStone) {
     if (Math.hypot(mx, my) > 0.2) { if (fishing) dropFish(); if (mini) { mini = null; $('#mini').hidden = true; } }
     mx = 0; my = 0;
@@ -6706,7 +6884,7 @@ function tick() {
   swingE += ((moving && !inBoat ? 0.55 : 0) - swingE) * Math.min(1, dt * 10);
   const { arms, legs } = player.userData;
   const elbowT = [0.16, 0.16];
-  if (inBoat) {
+  if (inBoat || flying) {
     for (const l of legs) { l.rotation.x = -1.5; l.visible = false; }  // knees under the dress
     for (const a of arms) { a.rotation.x = -0.95; a.rotation.z *= 0.6; }
   } else if (onIce) {
@@ -6754,6 +6932,10 @@ function tick() {
   } else if (inBoat) {
     arms[0].rotation.x = arms[1].rotation.x = 0.8 - Math.sin(rowPh) * 0.4;
     arms[0].rotation.z = 0.25; arms[1].rotation.z = -0.25;
+  } else if (flying) {
+    // riding the plane: both hands down on the paper beside her
+    arms[0].rotation.x = arms[1].rotation.x = -0.55;
+    arms[0].rotation.z = 0.3; arms[1].rotation.z = -0.3;
   }
 
   // clavicle and elbow follow whatever the arms just did; the rod and the oars
@@ -6761,7 +6943,7 @@ function tick() {
   const { clavs, elbows } = player.userData;
   if (elbows) {
     if (fishing || throwT > 0) elbowT[0] = elbowT[1] = 0.38;
-    if (inBoat) elbowT[0] = elbowT[1] = -0.38;
+    if (inBoat || flying) elbowT[0] = elbowT[1] = -0.38;
     for (let i = 0; i < 2; i++) {
       elbows[i].rotation.x += (elbowT[i] - elbows[i].rotation.x) * Math.min(1, dt * 14);
       clavs[i].rotation.x = arms[i].rotation.x * 0.3;
@@ -6772,13 +6954,13 @@ function tick() {
   // lean into the turn, settle back on stop (under-damped, so it overshoots once)
   const leanT = THREE.MathUtils.clamp(-turnRate * (onIce ? 0.17 : 0.09) * Math.min(1, vel / 4), -0.22, 0.22);
   [leanZ, leanV] = spring(leanZ, leanV, leanT, 90, 13, dt);
-  [pitchX, pitchV] = spring(pitchX, pitchV, inBoat ? 0.12 : moving ? -0.05 : 0, 70, 11, dt);
+  [pitchX, pitchV] = spring(pitchX, pitchV, inBoat || flying ? 0.12 : moving ? -0.05 : 0, 70, 11, dt);
   player.rotation.z = leanZ;
   player.rotation.x = pitchX;
 
   // one-bone IK: each leg stretches or bends to reach the ground under its foot
   const cy = Math.cos(player.rotation.y), sy = Math.sin(player.rotation.y);
-  if (!inBoat) legs.forEach((pivot, i) => {
+  if (!inBoat && !flying) legs.forEach((pivot, i) => {
     const ox = i ? 0.14 : -0.14;
     const gy = Math.max(groundAt(player.position.x + ox * cy, player.position.z - ox * sy, player.position.y), bridgeY);
     pivot.scale.y = THREE.MathUtils.clamp(((player.position.y + 0.5) - gy) / 0.5, 0.68, 1.2);
@@ -6874,7 +7056,7 @@ function tick() {
   // waiting on the bank for Emma to cross: sit the whole time, not after six seconds
   // waiting on the bank for Emma to cross: sit as soon as she is parked there, but not
   // while she is still trotting over to it
-  catSit += ((idleT > 6 || petT > 0 || (iceWait && !catRound && fGap < 0.4) ? 1 : 0) - catSit) * Math.min(1, dt * 3.5);
+  catSit += ((idleT > 6 || petT > 0 || (iceWait && !catRound && fGap < 0.4) || flying ? 1 : 0) - catSit) * Math.min(1, dt * 3.5);
   catLie += ((idleT > 20 ? 1 : 0) - catLie) * Math.min(1, dt * 3);
   if (window.__cs !== undefined) { catSit = window.__cs; catLie = window.__cl || 0; }   // debug pose
   const fGy = inBoat ? 1.0
@@ -6980,6 +7162,8 @@ function tick() {
       .multiply(_qx.setFromAxisAngle(_AX, Math.sin(t * 3.4) * 0.02));
   }
 
+  if (flying) flightTick(dt, t);
+
   // camera: looks where she is heading, and pulls in when a tree gets between
   const lookOn = !!lookW;
   const cDist = asCat ? 1.7 : (lookOn ? Math.max(camDist, 24) : camDist);
@@ -7026,6 +7210,22 @@ function tick() {
   if (!asCat) lookAt.y += THREE.MathUtils.clamp(1 - camNear / 7, 0, 1) * 1.6;   // cat cam is always close
   camera.position.lerp(lookAt.clone().addScaledVector(off, camNear), 1 - Math.pow(0.0015, dt));
   camera.lookAt(lookAt);
+  if (flying) {
+    // chase camera behind the plane; the angled arrow shows where the
+    // destination lies on screen -- amber past 60 deg off the line, red past 90
+    const f = flying, fx = Math.sin(f.yaw), fz = Math.cos(f.yaw);
+    _flyCam.set(f.x - fx * 10.5, f.y + 3.6, f.z - fz * 10.5);
+    camera.position.lerp(_flyCam, 1 - Math.pow(0.0025, dt));
+    camera.lookAt(f.x + fx * 7.5, f.y + 0.5, f.z + fz * 7.5);
+    _flyTgt.set(f.toC.x + 2 - camera.position.x, f.y - camera.position.y, f.toC.z - 2 - camera.position.z);
+    _flyCf.set(fx * 7.5, -3.1, fz * 7.5);
+    _flyCr.crossVectors(_flyCf, FLY_UPV).normalize();
+    _flyCu.crossVectors(_flyCr, _flyCf).normalize();
+    const ang = Math.atan2(_flyTgt.dot(_flyCr), _flyTgt.dot(_flyCu)) * 180 / Math.PI;
+    const arrow = $('#flyArrow');
+    arrow.style.transform = `translate(-50%,-50%) rotate(${ang.toFixed(0)}deg)`;
+    arrow.style.color = f.off > FLY_RED ? '#ff5a4a' : f.off > FLY_YELLOW ? '#ffd24a' : '#ffffff';
+  }
 
   // soft contact shadows keep both of them on the ground
   const gyP = Math.max(groundAt(player.position.x, player.position.z, player.position.y), bridgeY, player.position.y - 0.4);
@@ -7088,7 +7288,7 @@ function tick() {
   if ((skyAcc += dt) > 5) { skyAcc = 0; updateSky(); }
   placeSky();
   if ((mapAcc += dt) > 0.18) { mapAcc = 0; drawMap(); }
-  if ((saveAcc += dt) > 3) { saveAcc = 0; if (!inCave) { save.x = player.position.x; save.z = player.position.z; persist(); } }
+  if ((saveAcc += dt) > 3) { saveAcc = 0; if (!inCave && !flying) { save.x = player.position.x; save.z = player.position.z; persist(); } }
 
   if (!inCave && t - (window.__lastReg || 0) > 0.5) {
     window.__lastReg = t;
@@ -8278,6 +8478,18 @@ if (DBG) window.__w = {
     spin: w.fx.sails ? +w.fx.sails.rotation.z.toFixed(3) : w.fx.bell ? +w.fx.bell.rotation[w.fx.bellAxis || 'x'].toFixed(3) : null,
     box: (() => { const b = new THREE.Box3().setFromObject(w.g); return [b.min.toArray().map((v) => +v.toFixed(1)), b.max.toArray().map((v) => +v.toFixed(1))]; })() })),
   workGo: (i, back = 3, pitch = 0.12) => { const w = WORKS[i]; player.position.set(w.x, 0, w.z + back + w.solid.r); player.rotation.y = Math.PI; camYaw = 0; camPitch = pitch; introT = -1; const cp = Math.cos(pitch) * camDist; camera.position.set(w.x, 1.25 + Math.sin(pitch) * camDist, w.z + back + w.solid.r + cp); return { x: +w.x.toFixed(1), z: +w.z.toFixed(1), stage: w.stage }; },
+  // paper plane: state as it flies, and a way to launch without walking to a camp
+  flight: () => (flying ? { phase: flying.phase, t: +flying.t.toFixed(2), x: +flying.x.toFixed(1), y: +flying.y.toFixed(1), z: +flying.z.toFixed(1),
+    yaw: +flying.yaw.toFixed(2), to: flying.toW.def.id, off: +(flying.off * 180 / Math.PI).toFixed(0), offT: +flying.offT.toFixed(2),
+    vy: +flying.vy.toFixed(2), dist: +(flying.dist || 0).toFixed(1), drafts: flying.drafts.map((d) => [Math.round(d.x), Math.round(d.z), d.r]),
+    arrow: $('#flyArrow').style.transform, color: $('#flyArrow').style.color } : null),
+  flyStep: (n, dt) => { for (let i = 0; i < n && flying; i++) flightTick(dt || 0.05, performance.now() / 1000); return !!flying; },
+  flyStart: (fromId, toId) => {
+    const a = WORKS.find((w) => w.def.id === fromId), b = WORKS.find((w) => w.def.id === toId);
+    if (!a || !b) return false;
+    startFlight(a, b); return !!flying;
+  },
+  flySite: (i) => !!(camps[i] && flySite(camps[i])),
   workSet: (i, st) => { const w = WORKS[i]; w.stage = Math.max(0, Math.min(3, st)); save.works[i] = w.stage; applyWork(w); persist(); return w.stage; },
   workFill: () => { for (const r of Object.keys(save.res)) save.res[r] = Math.max(save.res[r], 60); hud(); persist(); return save.res; },
   workTap: () => { interact(); return !!gate; },
