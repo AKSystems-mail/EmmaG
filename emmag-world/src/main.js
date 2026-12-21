@@ -606,8 +606,8 @@ function dressBalloon(g) {
 
 // reeds and flowers scattered by ponds and cave mouths: world-space spot lists
 // filled by makePond / ensureCave, drawn by whichever pool exists at the time
-const reeds = [], blooms = [];
-let reedMesh = null, bloomPools = null;
+const reeds = [], blooms = [], cattails = [];
+let reedMesh = null, bloomPools = null, cattailMesh = null;
 const scatter = (list, meshes, cap = 90) => {
   if (!meshes || !meshes.length) return;
   let i = 0;
@@ -626,6 +626,7 @@ const scatter = (list, meshes, cap = 90) => {
 const Scatter = () => {
   if (reedMesh) scatter(reeds, [reedMesh], 420);
   if (bloomPools) scatter(blooms, bloomPools);
+  if (cattailMesh) scatter(cattails, [cattailMesh], 600);
 };
 // the trail's centreline (same formula the ground shader paints): the paving and
 // the giant's clearing check both measure from it
@@ -749,6 +750,11 @@ loadPack('/models/tallgrass.glb', (gl) => {
   reedMesh = pool(ps[0].geo, m, 420);
   reedMesh.castShadow = false;
   scatter(reeds, [reedMesh], 420);
+});
+loadPack('/models/cattail.glb', (gl) => {
+  cattailMesh = pool(bake(fitAll(partsOf(gl), 1.9)), packMat(), 600);
+  cattailMesh.castShadow = false;
+  scatter(cattails, [cattailMesh], 600);
 });
 loadPack('/models/flowers.glb', (gl) => {
   bloomPools = fitAll(partsOf(gl), 1.0).map((p) => {
@@ -2494,6 +2500,9 @@ function pushOut(x, z) {
     const along = dx * s.dx + dz * s.dz, across = dx * s.nx + dz * s.nz;
     if (along < s.a || along > s.b || Math.abs(across) > 1.5) continue;
     if (onStones(px, pz)) continue;
+    // the mouth of the stream reaches inside the pond; in winter that part is ice,
+    // and the band was an invisible wall across the sheet
+    if (frozen(px, pz)) continue;
     const d = Math.abs(across) < 1e-4 ? 1e-4 : Math.abs(across);
     px = s.x + s.dx * along + s.nx * Math.sign(across) * 1.5;
     pz = s.z + s.dz * along + s.nz * Math.sign(across) * 1.5;
@@ -3929,6 +3938,27 @@ function pondExtras(pd) {
   for (let i = 0; i < 8; i++) {
     const a = Math.random() * Math.PI * 2, rr = pd.r * (1.02 + Math.random() * 0.3);
     blooms.push({ x: pd.x + Math.cos(a) * rr, z: pd.z + Math.sin(a) * rr, s: 0.9 + Math.random() * 0.3, r: Math.random() * 6.28 });
+  }
+  // cattails: only some ponds, a few little stands at the waterline, kept off the
+  // stream mouth and the dock
+  if (hash2(pd.x, pd.z, 41) % 100 < 55) {
+    const mouth = Math.atan2(ux, uz), dock = pd.dock ? Math.atan2(pd.dock.dx, pd.dock.dz) : null;
+    const nStands = 2 + (hash2(pd.x, pd.z, 43) % 3);
+    for (let k = 0; k < nStands; k++) {
+      let a = Math.random() * Math.PI * 2, ok = false;
+      for (let tr = 0; tr < 5 && !ok; tr++) {
+        const dm = Math.abs(((a - mouth + Math.PI * 3) % (Math.PI * 2)) - Math.PI);
+        const dd = dock === null ? 9 : Math.abs(((a - dock + Math.PI * 3) % (Math.PI * 2)) - Math.PI);
+        ok = dm > 0.6 && dd > 0.6;
+        if (!ok) a += Math.PI * 0.6;
+      }
+      if (!ok) continue;
+      const rr = pd.r * (0.9 + Math.random() * 0.12), n = 3 + Math.floor(Math.random() * 4);
+      for (let j = 0; j < n; j++) {
+        const a2 = a + (Math.random() - 0.5) * 0.22, r2 = rr + (Math.random() - 0.5) * 1.8;
+        cattails.push({ x: pd.x + Math.cos(a2) * r2, z: pd.z + Math.sin(a2) * r2, s: 0.75 + Math.random() * 0.4, r: Math.random() * 6.28 });
+      }
+    }
   }
   Scatter();
 
@@ -6512,7 +6542,7 @@ const MAP_TURN = 3;   // marker catch-up per second; drop toward 3 for a heavier
 // asked-once-per-thing, this session only: nobody wants the boat quiz twice
 const gateSeen = new Set();
 const SPD = 6.4, STRIDE = 4.7;
-let vel = 0, turnRate = 0, leanZ = 0, leanV = 0, pitchX = 0, pitchV = 0, swingE = 0, lastStep = 0, camNear = 9.6;
+let vel = 0, turnRate = 0, leanZ = 0, leanV = 0, pitchX = 0, pitchV = 0, swingE = 0, lastStep = 0, camNear = 9.6, skateLead = 1, skateSide = 1;
 // winter recoil: walk into something solid and she eases back a hand's width
 let bumpX = 0, bumpZ = 0, bumpCool = 0;
 const dir = new THREE.Vector3(0, 0, 1), lookAt = new THREE.Vector3(), UPV = new THREE.Vector3(0, 1, 0);
@@ -6683,7 +6713,13 @@ function tick() {
     // skating: one leg trailing, arms out for balance -- no leg swing, she is gliding
     for (const l of legs) l.visible = true;
     // wide: the dress hides her legs, so the arms have to carry the read
-    legs[0].rotation.x = -0.65; legs[1].rotation.x = 0.15;
+    // the trailing leg swaps with the turn: outside edge on the left, then the right.
+    // turnRate spikes while steering only, so remember the last side and let the
+    // legs finish easing over after the stick centres
+    if (Math.abs(turnRate) > 0.25) skateSide = turnRate > 0 ? 1 : -1;
+    skateLead += (skateSide - skateLead) * Math.min(1, dt * 5);
+    const u = (1 + skateLead) / 2;
+    legs[0].rotation.x = 0.15 - 0.8 * u; legs[1].rotation.x = -0.65 + 0.8 * u;
     arms[0].rotation.x = arms[1].rotation.x = -0.15;
     arms[0].rotation.z = 0.6; arms[1].rotation.z = -0.6;   // wider than a walk, short of a shrugging gap at the shoulder
     elbowT[0] = elbowT[1] = 0.15;
@@ -7876,7 +7912,7 @@ if (DBG) window.__w = {
   dump: () => { const out = []; player.traverse((o) => out.push({ n: o.name || o.type, m: o.material ? (o.material.type + (o.material.isMeshToonMaterial ? '/toon' : '')) : '-', v: o.visible, s: +o.scale.x.toFixed(2), k: o.userData.outline ? 'hull' : '' })); return out; },
   outlines: (v) => { let c = 0; scene.traverse((o) => { if (o.userData.outline) { o.visible = v; c++; } }); return c; },
   move: (x, y) => { input.x = x; input.y = y; return [input.x, input.y]; },
-  gait: () => ({ walk: +walk.toFixed(2), vel: +vel.toFixed(2), lean: +leanZ.toFixed(3), pitch: +pitchX.toFixed(3), legs: player.userData.legs.map((l) => +l.scale.y.toFixed(2)), y: +player.position.y.toFixed(2) }),
+  gait: () => ({ walk: +walk.toFixed(2), vel: +vel.toFixed(2), tr: +turnRate.toFixed(2), side: skateSide, lead: +skateLead.toFixed(2), lean: +leanZ.toFixed(3), pitch: +pitchX.toFixed(3), legs: player.userData.legs.map((l) => +l.scale.y.toFixed(2)), legX: player.userData.legs.map((l) => +l.rotation.x.toFixed(2)), y: +player.position.y.toFixed(2) }),
   nodes: () => [...chunks.values()].flatMap((c) => c.nodes),
   air: () => ({ season: SEASON, flies: +flies.mat.opacity.toFixed(2), butter: butterflies.filter((b) => b.visible).length, light: +dayLight.toFixed(2) }),
   wet: () => { let n = 0; const all = [...chunks.values()].flatMap((c) => c.nodes); for (const pd of ponds.values()) for (const nd of all) if (Math.hypot(nd.x - pd.x, nd.z - pd.z) < pd.r) n++; return n; },
@@ -7913,6 +7949,7 @@ if (DBG) window.__w = {
   cdoor: (id) => { const d = caveRoom && caveRoom.doors.find((x) => x.id === id); if (d) caveDoorOpen(d); },
   caveGround: (x, z) => caveGround(x, z),
   pondsDbg: () => [...ponds.values()].map((p) => [Math.round(p.x), Math.round(p.z), Math.round(p.r), p.kind]),
+  cattailsDbg: () => cattails.map((c) => [Math.round(c.x), Math.round(c.z)]),
   packs: () => ({
     trees: ['tree0', 'tree1', 'tree2'].map((k) => (pools[k] ? pools[k].count : -1)),
     rocks: ['rockFlat', 'rockB', 'rockC'].map((k) => (pools[k] ? pools[k].count : -1)),
@@ -7922,6 +7959,7 @@ if (DBG) window.__w = {
     blooms: bloomPools ? bloomPools.map((m) => m.count) : -1,
     dock: dockGeo ? 1 : 0, dockWait: dockWait.length, shellN: [...caves.values()].filter((c) => c.g && c.g.userData.shell).length,
     grass: pools.grass ? pools.grass.count : -1,
+    cattails: cattailMesh ? cattailMesh.count : -1, cattailN: cattails.length,
   }),
   dockDbg: () => {
     const d = dockGeo ? dockGeo.boundingBox : null;
