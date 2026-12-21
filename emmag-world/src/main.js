@@ -2939,11 +2939,14 @@ function rideTick(dt) {
 // into the air along the way; stray past 90 degrees off the line for two
 // seconds and the wind sets the plane down; she starts again from the camp she
 // left.
-const FLY_SPEED = 22, FLY_TURN = 0.85, FLY_CLIMB = 5.5, FLY_SINK = 1.9, FLY_LIFT = 11;
+const FLY_SPEED = 22, FLY_TURN = 0.85, FLY_CLIMB = 5.5, FLY_SINK = 4.5, FLY_LIFT = 11;
 const FLY_YELLOW = Math.PI / 3, FLY_RED = Math.PI / 2;
+// seat points on the plane's centre crease, local: x, z and hip height
+const FLY_SEAT = { emma: [0.77, -0.36, 1.45], fluffy: [0.29, -0.05, -1.8] };
 let flying = null, planeG = null;
 const _flyCam = new THREE.Vector3(), _flyTgt = new THREE.Vector3(), _flyCf = new THREE.Vector3(),
-  _flyCr = new THREE.Vector3(), _flyCu = new THREE.Vector3(), FLY_UPV = new THREE.Vector3(0, 1, 0);
+  _flyCr = new THREE.Vector3(), _flyCu = new THREE.Vector3(), _flySeat = new THREE.Vector3(),
+  FLY_UPV = new THREE.Vector3(0, 1, 0);
 
 const builtWorks = () => WORKS.filter((w) => w.stage >= 3);
 // the camp at the foot of a finished work (buildWork parks it 9 m out from the site)
@@ -2955,43 +2958,87 @@ function flySite(c) {
   return (id && WORKS.find((w) => w.def.id === id && w.stage >= 3)) || null;
 }
 function openFlyMenu(fromW) {
-  openMenu('Fly to…', builtWorks().filter((w) => w !== fromW)
-    .map((w) => ({ label: w.def.name, fn: () => startFlight(fromW, w) })));
+  const all = builtWorks();
+  // the last site finished is the chair: every site done, the wind turns home toward the giant
+  const items = fromW.def.id === 'chair' && all.length === WORKS.length
+    ? [{ label: 'The Stone Giant', fn: () => startFlight(fromW, giantSpot()) }]
+    : all.filter((w) => w !== fromW).map((w) => ({ label: w.def.name, fn: () => startFlight(fromW, w) }));
+  openMenu('Fly to…', items);
+}
+// the giant keeps no camp: the plane sets her down 10 m out on dry ground
+function giantSpot() {
+  const g = giantAt(), w = inWater(g.x + 8, g.z + 6, 0) ? -1 : 1;
+  return { i: 9, def: { id: 'giant', name: 'The Stone Giant' }, x: g.x + 8 * w, z: g.z + 6 * w };
 }
 
 function ensurePlane() {
   if (planeG) return;
   const g = new THREE.Group();
-  // one big folded dart, nose +z: 7.8 m nose to tail, 7.6 m across
-  const N = [0, 0.07, 4.5], R = [0, 0.5, -3.3], L = [-3.8, -0.4, -3.0], Rt = [3.8, -0.4, -3.0], B = [0, -1.2, -3.0];
-  const wings = new THREE.BufferGeometry();
-  wings.setAttribute('position', new THREE.Float32BufferAttribute([...N, ...L, ...R, ...N, ...R, ...Rt], 3));
-  wings.computeVertexNormals();
-  const keel = new THREE.BufferGeometry();
-  keel.setAttribute('position', new THREE.Float32BufferAttribute([...N, ...B, ...R], 3));
-  keel.computeVertexNormals();
-  g.add(new THREE.Mesh(wings, new THREE.MeshLambertMaterial({ color: 0xf3e9c8, emissive: 0x2b2820, flatShading: true, side: THREE.DoubleSide })));
-  g.add(new THREE.Mesh(keel, new THREE.MeshLambertMaterial({ color: 0xd2c8a8, emissive: 0x24211a, flatShading: true, side: THREE.DoubleSide })));
+  // Paper airplane by Poly by Google (CC-BY), 14 verts: nose at -x, wings flat in
+  // y, keel below. Turned nose to +z, 8 m long, origin on the wing plane.
+  const mat = new THREE.MeshLambertMaterial({ color: 0xf3e9c8, emissive: 0x2b2820, side: THREE.DoubleSide });
+  new GLTFLoader().load('models/plane.glb', (gl) => {
+    let geo = null;
+    gl.scene.traverse((o) => { if (o.isMesh) geo = o.geometry; });
+    if (!geo) return;
+    geo = geo.clone();
+    geo.rotateY(Math.PI / 2);
+    geo.computeBoundingBox();
+    const bb = geo.boundingBox, s = 8 / (bb.max.z - bb.min.z);
+    geo.scale(s, s, s);
+    geo.computeBoundingBox();
+    const b = geo.boundingBox;
+    geo.translate(-(b.min.x + b.max.x) / 2, -b.max.y, -(b.min.z + b.max.z) / 2);
+    g.add(new THREE.Mesh(geo, mat));
+  }, undefined, () => {});
   g.rotation.order = 'YXZ';
   g.visible = false;
   scene.add(g);
   planeG = g;
 }
 
+// a tall warm shaft with feathered sides, like the wind in the paper-plane game
+const draftTex = (() => {
+  const cv = document.createElement('canvas'); cv.width = 64; cv.height = 256;
+  const c = cv.getContext('2d');
+  const g = c.createLinearGradient(0, 0, 0, 256);
+  g.addColorStop(0, 'rgba(255,252,240,0)'); g.addColorStop(0.22, 'rgba(255,252,240,0.85)');
+  g.addColorStop(0.65, 'rgba(255,246,225,0.5)'); g.addColorStop(1, 'rgba(255,246,225,0)');
+  c.fillStyle = g; c.fillRect(0, 0, 64, 256);
+  c.globalCompositeOperation = 'destination-in';
+  const h = c.createLinearGradient(0, 0, 64, 0);
+  h.addColorStop(0, 'rgba(0,0,0,0)'); h.addColorStop(0.35, 'rgba(0,0,0,1)');
+  h.addColorStop(0.65, 'rgba(0,0,0,1)'); h.addColorStop(1, 'rgba(0,0,0,0)');
+  c.fillStyle = h; c.fillRect(0, 0, 64, 256);
+  return new THREE.CanvasTexture(cv);
+})();
+const DRAFT_H = 46;
 function makeDrafts(drafts) {
   const g = new THREE.Group();
-  const white = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.5, depthWrite: false });
-  drafts.forEach((d, i) => {
-    const dg = new THREE.Group();
-    dg.position.set(d.x, 0, d.z);
-    for (let k = 0; k < 2; k++) {                     // two strands of the spiral
-      const pts = [];
-      for (let j = 0; j <= 20; j++) {
-        const a = j / 20 * Math.PI * 3 + k * Math.PI, y = 0.8 + j / 20 * 26;
-        pts.push(new THREE.Vector3(Math.cos(a) * d.r * 0.45, y, Math.sin(a) * d.r * 0.45));
-      }
-      dg.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 36, 0.15, 4, false), white));
+  const mat = new THREE.MeshBasicMaterial({ map: draftTex, color: 0xffe2b4, transparent: true, opacity: 0.68, depthWrite: false, side: THREE.DoubleSide });
+  drafts.forEach((d) => {
+    const dg = new THREE.Group(); dg.position.set(d.x, 0, d.z);
+    for (let k = 0; k < 3; k++) {                     // three crossed planes make the soft shaft
+      const m = new THREE.Mesh(new THREE.PlaneGeometry(d.r * 1.35, DRAFT_H), mat);
+      m.position.y = DRAFT_H / 2; m.rotation.y = k * Math.PI / 3; dg.add(m);
     }
+    // motes winding up the shaft: angle, radius, start height (denser low, thinning as they climb)
+    const N = 60, pos = new Float32Array(N * 3), seed = [];
+    for (let j = 0; j < N; j++) seed.push([
+      (hash2(j, Math.round(d.x), 113) % 628) / 100,
+      d.r * (0.15 + (hash2(j, Math.round(d.z), 127) % 100) / 125),
+      ((hash2(j, Math.round(d.x + d.z), 131) % 100) / 100) ** 1.5]);
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    dg.add(new THREE.Points(geo, new THREE.PointsMaterial({ map: dotTex, color: 0xfff4dc, size: 0.8, transparent: true, opacity: 0.95, depthWrite: false })));
+    dg.userData.anim = (t) => {
+      for (let j = 0; j < N; j++) {
+        const [a0, rr, ph] = seed[j], y = (ph * DRAFT_H + t * 5) % DRAFT_H, a = a0 + y * 0.14;
+        pos[j * 3] = Math.cos(a) * rr; pos[j * 3 + 1] = 0.6 + y; pos[j * 3 + 2] = Math.sin(a) * rr;
+      }
+      geo.attributes.position.needsUpdate = true;
+    };
+    dg.userData.anim(0);
     g.add(dg);
   });
   scene.add(g);
@@ -3000,10 +3047,11 @@ function makeDrafts(drafts) {
 
 function startFlight(fromW, toW) {
   if (flying || riding || inBoat || inCave || bigOpen || gate) return;
-  const a = workCampAt(fromW), b = workCampAt(toW);
+  const a = workCampAt(fromW), b = toW.def.id === 'giant' ? toW : workCampAt(toW);
   const yaw = Math.atan2(b.x - a.x, b.z - a.z);
-  // 2-4 updrafts along the line, off to either side, never on top of the start
-  const n = 2 + (hash2(Math.round(fromW.x), Math.round(fromW.z), 71 + toW.i) % 3);
+  const span = Math.hypot(b.x - a.x, b.z - a.z);
+  // an updraft every ~130 m along the line (2-4 for the short hops), off to either side, never on the start
+  const n = Math.max(2 + (hash2(Math.round(fromW.x), Math.round(fromW.z), 71 + toW.i) % 3), Math.round(span / 130));
   const drafts = [];
   for (let i = 0; i < n; i++) {
     const f = (i + 0.5) / n + ((hash2(i, fromW.i, 83) % 40) - 20) / 20 * (0.35 / n);
@@ -3046,7 +3094,7 @@ function flightTick(dt, t) {
     f.x += Math.sin(f.yaw) * f.speed * dt; f.z += Math.cos(f.yaw) * f.speed * dt;
     if (u >= 1) { f.phase = 'cruise'; f.t = 0; }
   } else if (f.phase === 'cruise') {
-    f.yaw += sx * FLY_TURN * dt;
+    f.yaw -= sx * FLY_TURN * dt;
     const draft = f.drafts.some((d) => Math.hypot(f.x - d.x, f.z - d.z) < d.r && f.y < 70);
     f.vy += ((draft ? FLY_LIFT : up ? FLY_CLIMB : -FLY_SINK) - f.vy) * Math.min(1, dt * 2.5);
     f.y = Math.min(88, f.y + f.vy * dt);
@@ -3070,8 +3118,8 @@ function flightTick(dt, t) {
     f.x = f.sx + (to.x + 2 - f.sx) * e; f.z = f.sz + (to.z - 2 - f.sz) * e; f.y = f.sy + (f.toGy - f.sy) * e;
     f.vy = 0;
     if (u >= 1) flyCut(f, () => {
-      player.position.set(to.x + 1.6, 0, to.z - 1.5); player.rotation.y = f.yaw;
-      fluffy.position.set(to.x + 2.4, 0, to.z - 1.1);
+      player.position.set(to.x + 1.6, 0, to.z - 1.5); player.rotation.set(0, f.yaw, 0);
+      fluffy.position.set(to.x + 2.4, 0, to.z - 1.1); fluffy.rotation.set(0, f.yaw, 0);
       toast(`Landed at ${f.toW.def.name} ✈️`); sfx.chime();
     });
   } else if (f.phase === 'fall') {
@@ -3082,8 +3130,8 @@ function flightTick(dt, t) {
     if (f.y <= gy) { f.y = gy; f.phase = 'down'; f.t = 0; toast(`Set down — back to ${f.fromW.def.name}.`); sfx.blip(300, 0.4, 'sine', 0.1); }
   } else if (f.phase === 'down') {
     if (f.t > 1.4) flyCut(f, () => {
-      player.position.set(f.fromC.x + 1.6, 0, f.fromC.z - 1.5); player.rotation.y = Math.PI;
-      fluffy.position.set(f.fromC.x + 2.4, 0, f.fromC.z - 1.1);
+      player.position.set(f.fromC.x + 1.6, 0, f.fromC.z - 1.5); player.rotation.set(0, Math.PI, 0);
+      fluffy.position.set(f.fromC.x + 2.4, 0, f.fromC.z - 1.1); fluffy.rotation.set(0, Math.PI, 0);
       toast(`Try again from ${f.fromW.def.name}.`);
     });
   } else if (f.phase === 'cut' && f.t > 0.32) {
@@ -3095,16 +3143,19 @@ function flightTick(dt, t) {
   if (!flying) return;
   // ride: the plane, both riders and the winding drafts -- last word this frame
   const fx = Math.sin(f.yaw), fz = Math.cos(f.yaw);
-  // Fluffy rides beside her on the left wing so the chase camera sees both
-  fluffy.position.set(f.x - fx * 0.25 - fz * 1.2, f.y + 0.24, f.z - fz * 0.25 + fx * 1.2);
   const pitchT = f.phase === 'rise' || f.phase === 'cruise' ? clamp(-f.vy * 0.04, -0.22, 0.22) : f.phase === 'fall' ? 0.3 : 0.12;
   f.pitch += (pitchT - f.pitch) * Math.min(1, dt * 3);
-  f.roll += ((f.phase === 'cruise' ? -sx * 0.45 : 0) - f.roll) * Math.min(1, dt * 3);
+  f.roll += ((f.phase === 'cruise' ? sx * 0.45 : 0) - f.roll) * Math.min(1, dt * 3);
   planeG.position.set(f.x, f.y, f.z);
   planeG.rotation.set(f.pitch, f.yaw, f.roll);
-  player.position.set(f.x - fx * 0.55, f.y + 0.3, f.z - fz * 0.55);
-  player.rotation.y = f.yaw;
-  f.draftGrp.children.forEach((dg, i) => { dg.rotation.y = t * 1.4 + i; dg.position.y = Math.sin(t * 1.2 + i) * 0.4; });
+  planeG.updateMatrixWorld(true);
+  // Emma sits in the V crease, Fluffy behind her toward the tail; both ride the plane's tilt
+  const [ex, ey, ez] = FLY_SEAT.emma, [cx, cy, cz] = FLY_SEAT.fluffy;
+  player.position.copy(planeG.localToWorld(_flySeat.set(ex, ey, ez)));
+  player.quaternion.copy(planeG.quaternion);
+  fluffy.position.copy(planeG.localToWorld(_flySeat.set(cx, cy, cz)));
+  fluffy.quaternion.copy(planeG.quaternion);
+  f.draftGrp.children.forEach((dg, i) => { dg.rotation.y = t * 0.25 + i; dg.userData.anim(t); });
 }
 
 // ---------------------------------------------------------------- painting
@@ -7214,11 +7265,11 @@ function tick() {
     // chase camera behind the plane; the angled arrow shows where the
     // destination lies on screen -- amber past 60 deg off the line, red past 90
     const f = flying, fx = Math.sin(f.yaw), fz = Math.cos(f.yaw);
-    _flyCam.set(f.x - fx * 10.5, f.y + 3.6, f.z - fz * 10.5);
+    _flyCam.set(f.x - fx * 9, f.y + 6.4, f.z - fz * 9);
     camera.position.lerp(_flyCam, 1 - Math.pow(0.0025, dt));
-    camera.lookAt(f.x + fx * 7.5, f.y + 0.5, f.z + fz * 7.5);
+    camera.lookAt(f.x + fx * 4.5, f.y + 0.4, f.z + fz * 4.5);
     _flyTgt.set(f.toC.x + 2 - camera.position.x, f.y - camera.position.y, f.toC.z - 2 - camera.position.z);
-    _flyCf.set(fx * 7.5, -3.1, fz * 7.5);
+    _flyCf.set(fx * 4.5, -6, fz * 4.5);
     _flyCr.crossVectors(_flyCf, FLY_UPV).normalize();
     _flyCu.crossVectors(_flyCr, _flyCf).normalize();
     const ang = Math.atan2(_flyTgt.dot(_flyCr), _flyTgt.dot(_flyCu)) * 180 / Math.PI;
@@ -8489,6 +8540,8 @@ if (DBG) window.__w = {
     if (!a || !b) return false;
     startFlight(a, b); return !!flying;
   },
+  flyAt: (x, z, y) => { if (!flying) return null; flying.x = x; flying.z = z; if (y != null) flying.y = y; return [flying.x, flying.y, flying.z]; },
+  flyGiant: () => { const a = WORKS.find((w) => w.def.id === 'chair'); if (!a) return false; startFlight(a, giantSpot()); return !!flying; },
   flySite: (i) => !!(camps[i] && flySite(camps[i])),
   workSet: (i, st) => { const w = WORKS[i]; w.stage = Math.max(0, Math.min(3, st)); save.works[i] = w.stage; applyWork(w); persist(); return w.stage; },
   workFill: () => { for (const r of Object.keys(save.res)) save.res[r] = Math.max(save.res[r], 60); hud(); persist(); return save.res; },

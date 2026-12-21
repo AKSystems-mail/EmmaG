@@ -67,14 +67,16 @@ await ev(`window.__w.move(1, 0)`); await step(10); f = await fl(); await ev(`win
 console.log('steer right 0.5 s: yaw', f2.yaw, '->', f.yaw, 'off', f.off, 'arrow', f.arrow, f.color);
 
 // steer back to the line, then fly it home holding forward
-for (let i = 0; i < 30; i++) {
+for (let i = 0; i < 40; i++) {
   f = await fl();
+  if (!f) break;
   const dx = 194 + 2 - f.x, dz = -554 - 2 - f.z;
   const err = ((Math.atan2(dx, dz) - f.yaw + Math.PI * 3) % (Math.PI * 2)) - Math.PI;
   if (Math.abs(err) < 0.03) break;
-  await ev(`window.__w.move(${Math.sign(err)}, 0)`); await step(3);
+  await ev(`window.__w.move(${-Math.sign(err)}, -1)`); await step(3);
 }
-await ev(`window.__w.move(0, -1)`); await sleep(600); await shot('.fly-forward');
+await ev(`window.__w.move(0, 0)`); await step(4); await sleep(600); await shot('.fly-forward');
+await ev(`window.__w.move(0, -1)`);
 let last = '';
 for (let i = 0; i < 200; i++) {
   await step(10);
@@ -87,22 +89,15 @@ await ev(`window.__w.move(0, 0)`); await sleep(400);
 console.log('arrived:', JSON.stringify(await J(`window.__w.where()`)), 'toast:', await ev(`document.querySelector('#toast').textContent`), 'arrowHidden:', await ev(`document.querySelector('#flyArrow').hidden`));
 
 // ---- updraft: fly from the windmill camp back and steer into a draft
-console.log('flyStart:', await ev(`window.__w.flyStart('windmill', 'lighthouse')`));
-await step(40);
-f = await fl();
-console.log('from windmill drafts:', JSON.stringify(f.drafts), 'y', f.y);
-let caught = false;
-for (let i = 0; i < 120; i++) {
-  f = await fl();
-  if (!f || f.phase !== 'cruise') break;
-  const d = f.drafts.reduce((a, b) => (Math.hypot(f.x - b[0], f.z - b[1]) < Math.hypot(f.x - a[0], f.z - a[1]) ? b : a));
-  const dd = Math.hypot(f.x - d[0], f.z - d[1]);
-  if (dd < d[2] - 1 && f.vy > 6) { caught = true; console.log('IN DRAFT: y', f.y, 'vy', f.vy, 'dist to core', dd.toFixed(1)); break; }
-  const err = ((Math.atan2(d[0] - f.x, d[1] - f.z) - f.yaw + Math.PI * 3) % (Math.PI * 2)) - Math.PI;
-  await ev(`window.__w.move(${Math.abs(err) > 0.05 ? Math.sign(err) : 0}, 0)`);
-  await step(4);
-}
-console.log('caught draft?', caught);
+console.log('caught draft:', await ev(`(() => { const w = window.__w;
+  w.flyStart('windmill', 'lighthouse'); w.flyStep(40, 0.05);
+  for (let i = 0; i < 120; i++) { const f = w.flight(); if (!f || f.phase !== 'cruise') break;
+    const d = f.drafts.reduce((a, b) => (Math.hypot(f.x - b[0], f.z - b[1]) < Math.hypot(f.x - a[0], f.z - a[1]) ? b : a));
+    const dd = Math.hypot(f.x - d[0], f.z - d[1]);
+    if (dd < d[2] - 1 && f.vy > 6) { w.move(0, 0); return JSON.stringify([true, f.y, f.vy, +dd.toFixed(1)]); }
+    const err = ((Math.atan2(d[0] - f.x, d[1] - f.z) - f.yaw + Math.PI * 3) % (Math.PI * 2)) - Math.PI;
+    w.move(Math.abs(err) > 0.05 ? -Math.sign(err) : 0, -1); w.flyStep(4, 0.05); }
+  w.move(0, 0); return JSON.stringify([false]); })()`));
 await sleep(500); await shot('.fly-draft');
 
 // ---- off course: turn away from the lighthouse until ~120 deg off, release, let offT run out
@@ -110,7 +105,7 @@ for (let i = 0; i < 200; i++) {
   f = await fl();
   if (!f || f.phase !== 'cruise') break;
   if (f.off >= 115 && f.off <= 150) break;
-  await ev(`window.__w.move(${f.off > 180 ? -1 : f.off < 115 ? 1 : f.off > 150 ? -1 : 0}, 0)`);
+  await ev(`window.__w.move(${f.off > 180 ? 1 : f.off < 115 ? -1 : f.off > 150 ? 1 : 0}, 0)`);
   await step(2);
 }
 await ev(`window.__w.move(0, 0)`);
