@@ -1323,8 +1323,11 @@ fluffy.name = 'fluffy';
 scene.add(fluffy);
 window.__fluffy = fluffy;
 
-// retopo'd scan bound to fluffy's rig — ?cat=fluffy falls back to the old model
-const CATFILE = new URLSearchParams(location.search).get('cat') || 'fluffy2';
+// round tuxedo cat on the box rig; ?cat=fluffy2 (the scan) and ?cat=fluffy (the box cat) still load
+const CATFILE = new URLSearchParams(location.search).get('cat') || 'fluffy3';
+// seated: the tail comes round the right flank to her front paws (solved on the rig, see docs/reviews)
+const CAT_TAILWRAP = [[-0.129, -0.0, 0.7331, 0.6678], [-0.128, 0.0, 0.0987, 0.9869], [-0.4801, 0.0, 0.2861, 0.8292], [-0.038, 0.0, 0.0332, 0.9987], [-0.2236, 0.0, 0.094, 0.9701]]
+  .map((q) => new THREE.Quaternion(...q));
 new GLTFLoader().load(`/models/${CATFILE}.glb`, (g) => {
   if (fluffy.userData.tux) return;   // the newer rigged cat already won
   const inst = g.scene, B = {};
@@ -1363,14 +1366,14 @@ new GLTFLoader().load(`/models/${CATFILE}.glb`, (g) => {
     // the scan's legs are stubbier and its rest tail hangs instead of sitting up, so it needs
     // a longer stride per cycle and a tail lift that reaches "up" at a walking speed
     ...(CATFILE === 'fluffy2' ? { stride: 1.55 } : {}),
+    ...(CATFILE === 'fluffy3' ? { tailWrap: CAT_TAILWRAP } : {}),
   });
   inner.userData.legacy = true;
   window.__fluffyBones = B;
 }, undefined, (e) => console.warn('fluffy.glb', e));
 
-// The scanned tuxedo cat is parked: its legs are fused into the belly, so a sit can only
-// swing them and a loaf tears the seam. The fluffy.glb cat with the procedural sit/loaf
-// (catDrop + FU.bones below) is the one that reads right in game.
+// The scanned tuxedo cat (fluffy2) stays parked: its legs are fused into the belly, so a sit
+// can only swing them and a loaf tears the seam. ?cat=fluffy is the bare box rig.
 const fShadow = shadowBlob(0.55);
 
 const wingShape = (() => {
@@ -7463,7 +7466,7 @@ let vel = 0, turnRate = 0, leanZ = 0, leanV = 0, pitchX = 0, pitchV = 0, swingE 
 // winter recoil: walk into something solid and she eases back a hand's width
 let bumpX = 0, bumpZ = 0, bumpCool = 0;
 const dir = new THREE.Vector3(0, 0, 1), lookAt = new THREE.Vector3(), UPV = new THREE.Vector3(0, 1, 0);
-let fPh = 0, earA = 0, earV = 0, idleT = 0, catSit = 0, catLie = 0, petT = 0, tailA = 0, tailV = 0;
+let fPh = 0, earA = 0, earV = 0, idleT = 0, catSit = 0, catLie = 0, petT = 0, tailA = 0, tailV = 0, flickNext = 3, flickT = 0;
 const camRay = new THREE.Raycaster();
 const CAM_SOLID = [];
 const spring = (x, v, tgt, k, d, dt) => { v += ((tgt - x) * k - v * d) * dt; return [x + v * dt, v]; };
@@ -7867,7 +7870,7 @@ function tick() {
     if (FU.hips) FU.hips.quaternion.copy(FU.restHips).multiply(_qx.setFromAxisAngle(_AX, lift));
     for (const L of FU.legs) {
       const u = (((fPh + L.off) / (Math.PI * 2)) % 1 + 1) % 1;
-      const k = u > 0.5 ? Math.sin((u - 0.5) * Math.PI * 2) : 0;     // knee: swing only
+      const k = u < 0.5 ? Math.sin(u * Math.PI * 2) : 0;           // knee: folds on the way out, straight on the plant
       const swing = Math.cos(u * Math.PI * 2) * amp;
       // sit: front legs stay straight and vertical, hind legs fold with the hock on the
       // ground and the toes forward.  loaf: belly down, every paw tucked forward.
@@ -7892,13 +7895,23 @@ function tick() {
   // up eagerly with the gait, down gently once she stops (k 6 / d 8 is overdamped: ~1 s fall)
   [tailA, tailV] = spring(tailA, tailV, wantTail, wantTail > tailA ? 26 : 6, 8, dt);
   if (FU.bones) {
+    const tw = Math.min(1, catSit);           // 0 walking/standing, 1 seated, and the loaf keeps it
+    // a stopped cat gives the tail an occasional flick before it settles into the sit
+    flickNext -= dt;
+    if (flickNext <= 0) {
+      flickNext = 2.4 + Math.random() * 3.4;
+      if (catSpd < 0.3 && tw < 0.85 && catLie < 0.15) flickT = 0.5;
+    }
+    flickT = Math.max(0, flickT - dt);
+    const flick = flickT > 0 ? Math.sin(Math.PI * flickT / 0.5) : 0;
     for (let i = 0; i < FU.tail.length; i++) {
-      const still = 1 - Math.min(1, catLie);   // a loafing cat holds the tail still
-      const lift = tailA * (FU.tailCurl ?? 0.30) - 0.45 * catLie + Math.sin(t * 1.5 + i * 0.6) * 0.035 * still;
-      const swish = Math.sin(t * 2.2 - i * 0.8) * (0.05 + 0.10 * tailA) * still;
-      FU.tail[i].quaternion.copy(FU.tailRest[i])
-        .multiply(_qx.setFromAxisAngle(_AX, lift))
-        .multiply(_qz.setFromAxisAngle(_AZ, swish));
+      const still = (1 - Math.min(1, catLie)) * (1 - tw);   // a seated or loafing cat holds the tail still
+      const lift = (tailA * (FU.tailCurl ?? 0.30) - 0.45 * catLie) * (1 - tw)
+        + Math.sin(t * 1.5 + i * 0.6) * 0.035 * still + flick * 0.18;
+      const swish = Math.sin(t * 2.2 - i * 0.8) * (0.05 + 0.10 * tailA) * still + flick * 0.08;
+      const q = FU.tail[i].quaternion.copy(FU.tailRest[i]);
+      if (FU.tailWrap) q.multiply(_qy.identity().slerp(FU.tailWrap[i], tw));
+      q.multiply(_qx.setFromAxisAngle(_AX, lift)).multiply(_qz.setFromAxisAngle(_AZ, swish));
     }
   }
   [earA, earV] = spring(earA, earV, THREE.MathUtils.clamp(-turnRate * 0.05, -0.22, 0.22), 60, 9, dt);
