@@ -914,17 +914,41 @@ if (SEASON === 'winter') {
 const FP_LIFE = 60;
 const fpMat = new THREE.ShaderMaterial({
   transparent: true, depthWrite: false,
-  uniforms: { uCol: { value: new THREE.Color(0x5f6d85) } },
+  uniforms: { uCol: { value: new THREE.Color(0x5f6d85) }, uMap: { value: null }, uMapped: { value: 0 } },
   vertexShader: `attribute float aLife; varying float vL; varying vec2 vUv;
     void main() { vL = aLife; vUv = uv;
       gl_Position = projectionMatrix * modelViewMatrix * instanceMatrix * vec4(position, 1.0); }`,
-  fragmentShader: `uniform vec3 uCol; varying float vL; varying vec2 vUv;
-    void main() { float d = length((vUv - 0.5) * vec2(1.0, 0.72));
-      gl_FragColor = vec4(uCol, smoothstep(0.5, 0.14, d) * 0.8 * vL); }`,
+  fragmentShader: `uniform vec3 uCol; uniform sampler2D uMap; uniform float uMapped;
+    varying float vL; varying vec2 vUv;
+    void main() { float a = uMapped > 0.5 ? texture2D(uMap, vUv).a
+        : smoothstep(0.5, 0.14, length((vUv - 0.5) * vec2(1.0, 0.72)));
+      gl_FragColor = vec4(uCol, a * 0.8 * vL); }`,
 });
+// Fluffy's print: a broad 3-lobed pad with four oval toes arched in front. Drawn
+// once on a canvas; toes at the bottom of it, which is the way she walks.
+function pawPrintTex() {
+  const c = document.createElement('canvas'); c.width = c.height = 128;
+  const x = c.getContext('2d'), mid = (a, b) => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+  // pad: smooth edge toward the toes, three lobes along the heel behind. Toes sit at the
+  // bottom of the canvas, which is v = 0, which is +z: the way she walks.
+  const pts = [[64,80],[90,72],[97,56],[92,40],[79,45],[64,33],[49,45],[36,40],[31,56],[38,72]];
+  x.fillStyle = '#fff'; x.filter = 'blur(.6px)';
+  x.beginPath();
+  const s = mid(pts[pts.length - 1], pts[0]); x.moveTo(s[0], s[1]);
+  for (let i = 0; i < pts.length; i++) {
+    const q = pts[(i + 1) % pts.length], e = mid(pts[i], q);
+    x.quadraticCurveTo(pts[i][0], pts[i][1], e[0], e[1]);
+  }
+  x.fill();
+  for (const [cx, cy, rx, ry, rot] of [[29,94,9,11.5,-.5],[47,105,9.5,13,-.18],[81,105,9.5,13,.18],[99,94,9,11.5,.5]]) {
+    x.beginPath(); x.ellipse(cx, cy, rx, ry, rot, 0, Math.PI * 2); x.fill();
+  }
+  x.filter = 'none';
+  return new THREE.CanvasTexture(c);
+}
 const printPools = [];
-function makePrintPool(geo, n, spread) {
-  const mesh = new THREE.InstancedMesh(geo, fpMat, n);
+function makePrintPool(geo, n, spread, mat = fpMat) {
+  const mesh = new THREE.InstancedMesh(geo, mat, n);
   mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
   mesh.frustumCulled = false;               // the trail follows her, it is never "off screen"
   const life = new THREE.InstancedBufferAttribute(new Float32Array(n), 1);
@@ -958,19 +982,11 @@ if (SEASON === 'winter') {
   const bgeo = new THREE.PlaneGeometry(0.26, 0.40);
   bgeo.rotateX(-Math.PI / 2);
   bootPrints = makePrintPool(bgeo, 480, 0.16);
-  // a paw is four toe ellipses arched in front of the pad, merged into one geometry
-  // so a print is still a single instance rather than five
-  const pads = [[0.11, 0.13, 0, -0.02]];
-  for (let k = 0; k < 4; k++) {
-    const a = (k - 1.5) * 0.42;
-    pads.push([0.045, 0.06, Math.sin(a) * 0.075, 0.075]);
-  }
-  const pgeo = mergeGeometries(pads.map(([w, h, dx, dz]) => {
-    const g = new THREE.PlaneGeometry(w, h);
-    g.rotateX(-Math.PI / 2); g.translate(dx, 0, dz);
-    return g;
-  }));
-  pawPrints = makePrintPool(pgeo, 420, 0.02);
+  const pgeo = new THREE.PlaneGeometry(0.15, 0.17);
+  pgeo.rotateX(-Math.PI / 2);
+  const pmat = fpMat.clone();
+  pmat.uniforms.uMap.value = pawPrintTex(); pmat.uniforms.uMapped.value = 1;
+  pawPrints = makePrintPool(pgeo, 420, 0.05, pmat);
 }
 function fadePrints(dt) {
   for (const P of printPools) {
@@ -1437,9 +1453,12 @@ function burst(pos, hex, n = 14, power = 3, up = 1.5) {
 const input = { x: 0, y: 0 };
 let camYaw = 0, camPitch = 0.52, introT = -1;
 let lookW = null, lookT = 0;          // Look at a finished work: the camera flies up to its top for a moment
+let glassW = null, glassG = 0;        // from a platform, the glass turns her eye on the next finished work
+let fogHold = null;                   // the fog pair to put back when the glass lowers
 let asCat = false;   // "Play as Fluffy": the cat is the player, Emma waits at camp
 let lab = null;      // the puzzle hall, fork-only; built at boot once the land exists
 const giAim = new THREE.Vector3();   // scratch: the giant's chest, for the camera aim
+const glassT = new THREE.Vector3(), glassM = new THREE.Matrix4(), glassQ = new THREE.Quaternion();
 let camDist = 9.6;
 const CAM_MIN = 4, CAM_MAX = 18;
 addEventListener('wheel', (e) => { camDist = clamp(camDist + e.deltaY * 0.012, CAM_MIN, CAM_MAX); }, { passive: true });
@@ -1451,6 +1470,7 @@ let drag = null;
 const pts = new Map();
 const spread = () => { const [a, b] = [...pts.values()]; return Math.hypot(a.x - b.x, a.y - b.y); };
 const stickEl = $('#stick'), knobEl = $('#knob');
+const glassEl = $('#glass');
 let tap = null;
 addEventListener('pointerdown', (e) => {
   if (e.target.closest('button, #paint, .card, #prompt, #bigmap, #bookpanel, #lab')) return;
@@ -4281,8 +4301,8 @@ function interact() {
       // Look: the works do their thing for her — the light sweeps, the bell rings
       if (w.fx.beam) w.fx.flash = 6;
       if (w.fx.ring !== undefined) w.fx.ring = 1;
-      lookW = w; lookT = 5.5;
-      toast(w.def.done, 4200); sfx.chime(); return;
+      lookW = w; lookT = 5.5; glassW = glassAim(w);
+      toast(glassW ? `Through the glass: ${glassW.def.name}` : w.def.done, 4200); sfx.chime(); return;
     }
     if (!workUnlocked(w)) { toast(`Finish ${WORKS[w.i - 1].def.name} first — the road goes on from there.`); sfx.blip(330, 0.2, 'sine', 0.14); return; }
     const nd = workNeed(w);
@@ -7952,7 +7972,7 @@ function tick() {
   // Look at a finished work: rise to its top, the way the giant's head is lifted into view
   if (lookW) {
     lookT -= dt;
-    if (lookT <= 0) lookW = null;
+    if (lookT <= 0) { lookW = glassW = null; }
     else lookAt.lerp(giAim.set(lookW.x, (lookW.topY || 45) * 0.78, lookW.z), Math.min(1, (5.5 - lookT) * 3, lookT * 2) * 0.92);
   }
   // the Look shot sits back a little and low, so the whole top of the work fits the frame
@@ -7982,6 +8002,14 @@ function tick() {
   if (!asCat) lookAt.y += THREE.MathUtils.clamp(1 - camNear / 7, 0, 1) * 1.6;   // cat cam is always close
   camera.position.lerp(lookAt.clone().addScaledVector(off, camNear), 1 - Math.pow(0.0015, dt));
   camera.lookAt(lookAt);
+  // the looking glass: her eye leaves the platform for the work down the road, and the lens narrows the view
+  glassG = lookW && glassW ? Math.min(1, (5.5 - lookT) * 2.4, Math.max(0, lookT - 0.7) * 1.8) : 0;
+  if (glassG > 0) {
+    glassM.lookAt(camera.position, glassT.set(glassW.x, (glassW.topY || 45) * 0.7, glassW.z), UPV);
+    camera.quaternion.slerp(glassQ.setFromRotationMatrix(glassM), glassG);
+  }
+  if (glassEl) glassEl.classList.toggle('on', glassG > 0.15);
+  if (camera.fov !== 58 - 42 * glassG) { camera.fov = 58 - 42 * glassG; camera.updateProjectionMatrix(); }
   if (flying) {
     // chase camera behind the plane; the angled arrow shows where the
     // destination lies on screen -- amber past 60 deg off the line, red past 90
@@ -8254,6 +8282,14 @@ function tick() {
   }
 
   if (inIsle && isle) isle.cull(player.position.x, player.position.z, isle.scene.fog.far);
+  // the glass looks 350 m down the road: lift the fog for the shot so the far work resolves
+  if (glassG > 0.01) {
+    if (!fogHold) fogHold = [scene.fog.near, scene.fog.far];
+    scene.fog.near = fogHold[0] + (320 - fogHold[0]) * glassG;
+    scene.fog.far = fogHold[1] + (820 - fogHold[1]) * glassG;
+  } else if (fogHold) {
+    scene.fog.near = fogHold[0]; scene.fog.far = fogHold[1]; fogHold = null;
+  }
   renderer.render(inIsle ? isle.scene : inCave ? caveScene : scene, camera);
 }
 
@@ -8464,25 +8500,40 @@ function buildChair(g) {
 const WORK_BUILD = { lighthouse: buildLighthouse, windmill: buildWindmill, bell: buildBellTower, clock: buildClock, tree: buildLookout, chair: buildChair };
 
 const WORK_DEFS = [
-  { id: 'lighthouse', name: 'The Old Lighthouse', top: 'lighthouse', dx: 0,
+  { id: 'lighthouse', name: 'The Old Lighthouse', top: 'lighthouse', dx: 0, see: [1],
     recipe: [[['stone', 16]], [['stone', 10], ['wood', 10]], [['wood', 6], ['stone', 6], ['bloom', 6], ['spark', 3]]],
     done: 'The Old Lighthouse is lit. Its beam sweeps the valley every night.' },
   { id: 'windmill', name: 'The Windmill', top: 'windmill', dx: 60,
     recipe: [[['wood', 16]], [['wood', 10], ['stone', 10]], [['wood', 6], ['stone', 6], ['bloom', 6], ['spark', 3]]],
     done: 'The Windmill turns. Its sails catch every breeze.' },
-  { id: 'belltower', name: 'The Bell Tower', top: 'bell', dx: -40,
+  { id: 'belltower', name: 'The Bell Tower', top: 'bell', dx: -40, see: [1, 3],
     recipe: [[['stone', 16]], [['stone', 10], ['wood', 10]], [['wood', 6], ['stone', 6], ['bloom', 6], ['spark', 3]]],
     done: 'The Bell Tower stands. The bell rings out across the valley.' },
   { id: 'clocktower', name: 'The Clock Tower', top: 'clock', dx: 30,
     recipe: [[['stone', 16]], [['stone', 10], ['wood', 10]], [['wood', 6], ['stone', 6], ['bloom', 6], ['spark', 3]]],
     done: 'The Clock Tower keeps the real time — look up: it matches her sun.' },
-  { id: 'lookout', name: 'The Lookout Tree', top: 'tree', dx: -50,
+  { id: 'lookout', name: 'The Lookout Tree', top: 'tree', dx: -50, see: [3, 5],
     recipe: [[['wood', 16]], [['wood', 10], ['bloom', 10]], [['wood', 6], ['stone', 6], ['bloom', 6], ['spark', 3]]],
     done: 'The Lookout Tree is finished. From the room at the top, you can see everything.' },
-  { id: 'chair', name: "The Giant's Chair", top: 'chair', dx: 0,
+  { id: 'chair', name: "The Giant's Chair", top: 'chair', dx: 0, see: [4],
     recipe: [[['stone', 16]], [['stone', 10], ['wood', 10]], [['wood', 6], ['stone', 6], ['bloom', 6], ['spark', 3]]],
     done: "The Giant's Chair is finished. He would have plenty of room." },
 ];
+// a site with `see` has a platform to stand on: the glass shows the finished work
+// it lists that she is facing. sites without it only get the plain Look.
+function glassAim(w) {
+  if (!w.def.see) return null;
+  const fx = Math.sin(player.rotation.y), fz = Math.cos(player.rotation.y);
+  let best = null, bd = 0.25;
+  for (const j of w.def.see) {
+    const t = WORKS[j];
+    if (!t || t.stage < 3) continue;                    // only complete builds
+    const dx = t.x - w.x, dz = t.z - w.z, d = Math.hypot(dx, dz) || 1;
+    const dot = (fx * dx + fz * dz) / d;
+    if (dot > bd) { bd = dot; best = t; }
+  }
+  return best;
+}
 const WORK_GAP = 350;
 const WORK_SOLID = [2.2, 5.5, 6.5, 7.5];
 
@@ -9319,6 +9370,7 @@ if (DBG) window.__w = {
   flyAt: (x, z, y) => { if (!flying) return null; flying.x = x; flying.z = z; if (y != null) flying.y = y; return [flying.x, flying.y, flying.z]; },
   flyGiant: () => { const a = WORKS.find((w) => w.def.id === 'chair'); if (!a) return false; startFlight(a, giantSpot()); return !!flying; },
   flySite: (i) => !!(camps[i] && flySite(camps[i])),
+  glass: () => ({ at: lookW && lookW.def.id, see: glassW && glassW.def.id, t: +lookT.toFixed(2), g: +glassG.toFixed(2), fov: +camera.fov.toFixed(1), fog: +scene.fog.far.toFixed(0), lens: glassEl.classList.contains('on') }),
   workSet: (i, st) => { const w = WORKS[i]; w.stage = Math.max(0, Math.min(3, st)); save.works[i] = w.stage; applyWork(w); persist(); return w.stage; },
   workFill: () => { for (const r of Object.keys(save.res)) save.res[r] = Math.max(save.res[r], 60); hud(); persist(); return save.res; },
   workTap: () => { interact(); return !!gate; },

@@ -110,6 +110,12 @@
 #objsw { padding:5px 11px; font:800 11px system-ui; }
 #objsw[hidden] { display:none; }
 #vig { position:fixed; inset:0; pointer-events:none; background:radial-gradient(ellipse at 50% 55%, rgba(0,0,0,0) 50%, rgba(4,8,20,.42) 100%); }
+/* the looking glass: dark outside the lens, a brass rim round it */
+#glass { position:fixed; inset:0; pointer-events:none; opacity:0; transition:opacity .4s;
+  background:radial-gradient(circle at 50% 50%, rgba(0,0,0,0) 0 35vmin, rgba(10,8,6,.86) 35.5vmin); }
+#glass::after { content:''; position:absolute; left:50%; top:50%; width:70vmin; height:70vmin; transform:translate(-50%,-50%);
+  border-radius:50%; box-shadow:inset 0 0 40px rgba(0,0,0,.5), 0 0 0 2px rgba(20,14,8,.9), 0 0 0 6px rgba(150,112,58,.75); }
+#glass.on { opacity:1; }
 #map {
   position:fixed; top:calc(52px + env(safe-area-inset-top)); right:calc(10px + env(safe-area-inset-right));
   width:104px; height:104px; border-radius:50%;
@@ -249,6 +255,7 @@ body.photo #shot { display:block; }
 <button id="photo" aria-label="photo mode">📷</button>
 <button id="shot">Save postcard</button>
 <div id="vig"></div>
+<div id="glass"></div>
 <div id="prompt" hidden></div>
 <button id="act" hidden>Gather</button>
 <div id="stick"><div id="knob"></div></div>
