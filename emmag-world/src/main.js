@@ -2942,7 +2942,7 @@ function rideTick(dt) {
 const FLY_SPEED = 22, FLY_TURN = 0.85, FLY_CLIMB = 5.5, FLY_SINK = 4.5, FLY_LIFT = 11;
 const FLY_YELLOW = Math.PI / 3, FLY_RED = Math.PI / 2;
 // seat points on the plane's centre crease, local: x, z and hip height
-const FLY_SEAT = { emma: [0.77, -0.36, 1.45], fluffy: [0.29, -0.05, -1.8] };
+const FLY_SEAT = { emma: [0.55, -0.36, 0.0], fluffy: [0.2, -0.05, -2.4] };
 let flying = null, planeG = null;
 const _flyCam = new THREE.Vector3(), _flyTgt = new THREE.Vector3(), _flyCf = new THREE.Vector3(),
   _flyCr = new THREE.Vector3(), _flyCu = new THREE.Vector3(), _flySeat = new THREE.Vector3(),
