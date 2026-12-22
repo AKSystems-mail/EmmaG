@@ -3022,10 +3022,9 @@ function flySite(c) {
 }
 function openFlyMenu(fromW) {
   const all = builtWorks();
-  // the last site finished is the chair: every site done, the wind turns home toward the giant
-  const items = fromW.def.id === 'chair' && all.length === WORKS.length
-    ? [{ label: 'The Stone Giant', fn: () => startFlight(fromW, giantSpot()) }]
-    : all.filter((w) => w !== fromW).map((w) => ({ label: w.def.name, fn: () => startFlight(fromW, w) }));
+  const items = all.filter((w) => w !== fromW).map((w) => ({ label: w.def.name, fn: () => startFlight(fromW, w) }));
+  // the chair looks over the giant: the only site that offers it, and only once all six are done
+  if (fromW.def.id === 'chair' && all.length === WORKS.length) items.push({ label: 'The Stone Giant', fn: () => startFlight(fromW, giantSpot()) });
   openMenu('Fly to…', items);
 }
 // the giant keeps no camp: the plane sets her down 10 m out on dry ground
