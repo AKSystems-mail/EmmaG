@@ -8614,9 +8614,12 @@ const WORKS = WORK_DEFS.map((def, i) => {
   const g = new THREE.Group();
   g.position.set(w.x, 0, w.z);
   w.fx = WORK_BUILD[def.top](g);
-  // a signpost and a little ring of stones: the site is there before the build is
-  wkPart(g, 0, wkBox(0.4, 2.6, 0.4), WC.wdD, 2.6, 1.3, 2.6);
-  wkPart(g, 0, wkBox(2.4, 1.0, 0.18), 0xeadfc0, 2.6, 2.3, 2.6, { ry: 0.78 });
+  // the signpost: a plain post and board until models/works/sign.glb loads
+  w.sign = wkGroup(g, 0, 2.6, 0, 2.6);
+  w.sign.name = 'sign';
+  w.sign.rotation.y = 0.78;
+  wkPart(w.sign, 0, wkBox(0.4, 2.6, 0.4), WC.wdD, 0, 1.3, 0);
+  wkPart(w.sign, 0, wkBox(2.4, 1.0, 0.18), 0xeadfc0, 0, 2.3, 0);
   // the materials waiting beside the sign: boards and bricks, the same heap at every site
   w.pile = new THREE.Group();
   w.pile.position.set(-3.4, 0, 3.0);
@@ -8647,6 +8650,7 @@ const WORKS = WORK_DEFS.map((def, i) => {
   sil.add(skirt);
   scene.add(sil);
   w.g = g; w.sil = sil;
+  w.silSign = sil.getObjectByName('sign');
   if (w.fx.beam) w.farBeam = addSilBeam(sil, new THREE.Box3().setFromObject(g).getSize(new THREE.Vector3()).y);
   w.topY = new THREE.Box3().setFromObject(g).getSize(new THREE.Vector3()).y;
   w.solid = { x: w.x, z: w.z, r: 0 };
@@ -8669,6 +8673,21 @@ function applyWork(w) {
 WORKS.forEach(applyWork);
 WORKS.forEach(workModel);
 pileFill();
+// one drawn signpost for every site: it faces +z with the post behind the board
+function signSet(w) {
+  if (!signGeo) return;
+  for (const o of [w.sign, w.silSign]) {
+    if (!o) continue;
+    o.clear();
+    const m = new THREE.Mesh(signGeo, o === w.sign ? packMat() : SIL_MAT);
+    m.castShadow = o === w.sign;
+    o.add(m);
+  }
+}
+new GLTFLoader().load('models/works/sign.glb', (gl) => {
+  try { signGeo = bake(fitAll(partsOf(gl), 2.6)); } catch { return; }
+  WORKS.forEach(signSet);
+}, undefined, () => {});
 // a finished work's camp sits at its foot: if the clearing moved a site, take its camp along
 for (const k of camps) {
   const sc = save.camps[k.i];
@@ -8762,6 +8781,7 @@ const PILE = [
   ['brick', 1.85, 0, 0.1, 0.12], ['brick', 1.9, 0.62, 0, -0.3],
 ];
 let pileGeos = null;
+let signGeo = null;
 const pileMat = packMat();
 function pileFill() {
   const one = (name, h) => new Promise((res) => new GLTFLoader().load(`models/works/${name}.glb`,
