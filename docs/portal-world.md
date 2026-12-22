@@ -282,14 +282,23 @@ The 96x96 island is a walkthrough, not the shipped one. Settled in conversation:
   **Done:** `emmag-world/src/isle.js` is now `S = 304`, `H = 16`, `CH = 32` (`NCH = 10`, 100 chunks),
   the same 11.1x area. The walkthrough's layout is scaled by `K = S / 96 = 3.17` rather than retuned:
   hub flat 38-54 m (clear of bramble inside 41 m), pads `padR = 28` at `padDist = 95`, coast 139 m,
-  noise wavelengths x3.17, the one-block-step pass 48 deep, gate mouths 21 m wide (~52 blocks a gate,
+  noise wavelengths x3.17, the one-block-step pass 48 deep, gate mouths 21 m wide (~43 blocks a gate,
   up from 14), the door stays human-sized at `cz - 28`. Save cap `ISLE_CAP = 30000` (~370 KB).
   Render: chunk width raised 16 -> 32 so the whole island is 100 meshes, `cull(px, pz, fog.far)`
   hides chunks past the fog every frame (93 of 100 from the hub, 35 from a corner), three's frustum
-  cull takes the rest; 460k triangles on the whole island, ~half in view. `isle.js` builds in
+  cull takes the rest; 264k triangles on the whole island (down from 460k: the buried y=0
+  underside is no longer meshed), ~half in view. `isle.js` builds in
   ~0.6 s on a desktop, so `enterIsle()` now runs behind the black fade instead of freezing before it.
-  Checks: `tool/isle-check.mjs` (headless layout/gates/edits/cull) and `tool/isle-ui-check.mjs`
-  (winter hides the ring and the goal, spring enters the island).
+  Checks: `tool/isle-check.mjs` (headless layout/gates/edits/cull, canopy/roof collision, dug pit
+  across a reload) and `tool/isle-ui-check.mjs` (winter hides the ring and the goal, spring enters
+  the island, arrival toast, first-lesson prompt, HUD `0/7 paths open`).
+  **What tells her what to do:** nothing on the island is text, so the teaching is three DOM lines:
+  on the first visit two toasts (`The island he built while he slept`, then `Seven paths hide under
+  the bushes — clear them`), a `Clear the bushes to open this path` prompt and the BREAK button when
+  she stands at a shut gate after the first lesson (`Tap a block to clear it`), and `A path is open
+  · N/7` when a gate finishes. The HUD shows the nearest section and metres; it no longer says
+  `blocked` (the gate is a mouth 21 m wide, not a wall). A scroll, sign, letter or NPC is not built
+  and does not exist yet; per-section tools are unbuilt, so there is no tool to point at.
   **Hidden until spring:** `ring.visible` now also requires `PORTAL_SEASON`, so in winter there is no
   ring, no glow, no prompt, not with a dream in hand, and `dreamNext()` returns null so no island goal
   reaches the HUD or the map even with `?portal`.
