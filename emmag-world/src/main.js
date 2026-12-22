@@ -1326,7 +1326,10 @@ window.__fluffy = fluffy;
 // round tuxedo cat on the box rig; ?cat=fluffy2 (the scan) and ?cat=fluffy (the box cat) still load
 const CATFILE = new URLSearchParams(location.search).get('cat') || 'fluffy3';
 // seated: the tail comes round the right flank to her front paws (solved on the rig, see docs/reviews)
-const CAT_TAILWRAP = [[-0.129, -0.0, 0.7331, 0.6678], [-0.128, 0.0, 0.0987, 0.9869], [-0.4801, 0.0, 0.2861, 0.8292], [-0.038, 0.0, 0.0332, 0.9987], [-0.2236, 0.0, 0.094, 0.9701]]
+const CAT_TAILWRAP = [[-0.0675, 0.0, 0.7459, 0.6626], [-0.4701, 0.0, 0.3016, 0.8295], [-0.1332, 0.0, 0.2038, 0.9699], [-0.1229, 0.0, 0.032, 0.9919], [0.0812, 0.0, 0.0216, 0.9965]]
+  .map((q) => new THREE.Quaternion(...q));
+// same curl solved for the loaf (hips level, body 5.8 cm higher off the ground)
+const CAT_TAILWRAP_LOAF = [[-0.3757, 0.0, 0.6262, 0.6832], [-0.3328, 0.0, 0.2791, 0.9007], [-0.2517, 0.0, 0.2269, 0.9408], [-0.15, 0.0, 0.0333, 0.9881], [0.0462, 0.0, 0.0542, 0.9975]]
   .map((q) => new THREE.Quaternion(...q));
 new GLTFLoader().load(`/models/${CATFILE}.glb`, (g) => {
   if (fluffy.userData.tux) return;   // the newer rigged cat already won
@@ -1366,7 +1369,7 @@ new GLTFLoader().load(`/models/${CATFILE}.glb`, (g) => {
     // the scan's legs are stubbier and its rest tail hangs instead of sitting up, so it needs
     // a longer stride per cycle and a tail lift that reaches "up" at a walking speed
     ...(CATFILE === 'fluffy2' ? { stride: 1.55 } : {}),
-    ...(CATFILE === 'fluffy3' ? { tailWrap: CAT_TAILWRAP } : {}),
+    ...(CATFILE === 'fluffy3' ? { tailWrap: CAT_TAILWRAP, tailWrapLoaf: CAT_TAILWRAP_LOAF } : {}),
   });
   inner.userData.legacy = true;
   window.__fluffyBones = B;
@@ -7910,7 +7913,11 @@ function tick() {
         + Math.sin(t * 1.5 + i * 0.6) * 0.035 * still + flick * 0.18;
       const swish = Math.sin(t * 2.2 - i * 0.8) * (0.05 + 0.10 * tailA) * still + flick * 0.08;
       const q = FU.tail[i].quaternion.copy(FU.tailRest[i]);
-      if (FU.tailWrap) q.multiply(_qy.identity().slerp(FU.tailWrap[i], tw));
+      if (FU.tailWrap) {
+        _qy.identity().slerp(FU.tailWrap[i], tw);                       // sit curl
+        if (catLie > 0 && FU.tailWrapLoaf) _qy.slerp(FU.tailWrapLoaf[i], catLie);
+        q.multiply(_qy);
+      }
       q.multiply(_qx.setFromAxisAngle(_AX, lift)).multiply(_qz.setFromAxisAngle(_AZ, swish));
     }
   }
