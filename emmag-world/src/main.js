@@ -8688,8 +8688,7 @@ new GLTFLoader().load('models/works/sign.glb', (gl) => {
   try { signGeo = bake(fitAll(partsOf(gl), 2.6)); } catch { return; }
   // the file's wood is a dark brown that the daylight turns nearly black; lift it to a
   // sun-bleached sign so it reads at a distance (the old cream board sat round this level)
-  const ca = signGeo.attributes.color;
-  for (let i = 0; i < ca.count; i++) ca.setXYZ(i, Math.min(1, ca.getX(i) * 2.6), Math.min(1, ca.getY(i) * 2.6), Math.min(1, ca.getZ(i) * 2.6));
+  liftCol(signGeo, 2.6);
   WORKS.forEach(signSet);
 }, undefined, () => {});
 // a finished work's camp sits at its foot: if the clearing moved a site, take its camp along
@@ -8786,11 +8785,18 @@ const PILE = [
 ];
 let pileGeos = null;
 let signGeo = null;
+// baked no-texture models carry their albedo in vertex colours; several files ship a very
+// dark albedo that daylight turns near-black, so lift it (clamped) at load
+function liftCol(geo, k) {
+  const ca = geo.attributes.color;
+  for (let i = 0; i < ca.count; i++) ca.setXYZ(i, Math.min(1, ca.getX(i) * k), Math.min(1, ca.getY(i) * k), Math.min(1, ca.getZ(i) * k));
+}
 const pileMat = packMat();
 function pileFill() {
   const one = (name, h) => new Promise((res) => new GLTFLoader().load(`models/works/${name}.glb`,
     (gl) => { try { res(bake(fitAll(partsOf(gl), h))); } catch { res(null); } }, undefined, () => res(null)));
   Promise.all([one('planks', 0.28), one('bricks', 0.62)]).then(([plank, brick]) => {
+    if (brick) liftCol(brick, 6); // 0.06 slate → pale stone
     pileGeos = { plank, brick };
     for (const w of WORKS) pileBuild(w);
   });

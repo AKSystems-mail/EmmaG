@@ -1,4 +1,4 @@
-const C = 'emmaworld-v350';
+const C = 'emmaworld-v351';
 self.addEventListener('install', () => self.skipWaiting());
 self.addEventListener('activate', (e) => {
   e.waitUntil(caches.keys()
