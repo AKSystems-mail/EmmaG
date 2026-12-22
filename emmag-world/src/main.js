@@ -8686,6 +8686,10 @@ function signSet(w) {
 }
 new GLTFLoader().load('models/works/sign.glb', (gl) => {
   try { signGeo = bake(fitAll(partsOf(gl), 2.6)); } catch { return; }
+  // the file's wood is a dark brown that the daylight turns nearly black; lift it to a
+  // sun-bleached sign so it reads at a distance (the old cream board sat round this level)
+  const ca = signGeo.attributes.color;
+  for (let i = 0; i < ca.count; i++) ca.setXYZ(i, Math.min(1, ca.getX(i) * 2.6), Math.min(1, ca.getY(i) * 2.6), Math.min(1, ca.getZ(i) * 2.6));
   WORKS.forEach(signSet);
 }, undefined, () => {});
 // a finished work's camp sits at its foot: if the clearing moved a site, take its camp along
