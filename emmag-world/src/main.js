@@ -2439,7 +2439,9 @@ function pushOut(x, z) {
   for (const p of PROP_SOLID) {
     if (onIce) continue;
     const dx = px - p.x, dz = pz - p.z, rr = p.r + PR, d2 = dx * dx + dz * dz;
-    if (d2 < rr * rr && d2 > 1e-6) { const d = Math.sqrt(d2); px = p.x + (dx / d) * rr; pz = p.z + (dz / d) * rr; }
+    if (d2 >= rr * rr) continue;
+    if (d2 < 1e-6) { px = p.x + rr; continue; }   // dead centre: pick a side, like a tent
+    const d = Math.sqrt(d2); px = p.x + (dx / d) * rr; pz = p.z + (dz / d) * rr;
   }
   const disc = (ox, oz, rr) => {
     const dx = px - ox, dz = pz - oz, d2 = dx * dx + dz * dz;
@@ -7759,8 +7761,12 @@ function tick() {
     // round the pond at her normal trot, not at a catch-up sprint: the point is that
     // she arrives while Emma waits, not that she teleports the shore behind her
     // one pace, always: her own trot.  An uncapped fGap*3.2 closed a 100 m gap in a
-    // single frame, which reads as her sprinting in from off screen
-    const rate = Math.min(6.4, Math.max(0.6, fGap * 3.2));
+    // single frame, which reads as her sprinting in from off screen.  But a flat cap
+    // at SPD left her pacing Emma exactly: after a skate across a pond she never
+    // closed the gap while Emma kept walking.  Past 14 m she lopes, up to 11 m/s
+    // (0.55 m a frame at the 0.05 s dt cap -- still no teleport)
+    // ponytail: one speed step, add a ramp if the 14 m hop ever reads as a jump
+    const rate = Math.min(fGap > 14 ? 11 : 6.4, Math.max(0.6, fGap * 3.2));
     const step = Math.min(fGap, rate * dt);
     fluffy.userData.step = step / Math.max(dt, 1e-4);
     fluffy.position.x += (wfx - fluffy.position.x) / fGap * step;
@@ -8585,6 +8591,9 @@ function applyWork(w) {
   w.sil.traverse((o) => { if (o.userData.st !== undefined) o.visible = o.userData.st <= w.stage; });
   w.solid.r = WORK_SOLID[w.stage];
   pileFit(w);
+  // a stage that just grew can swallow her: the base is solid the moment it appears,
+  // so she is set down outside it before she takes a step
+  [player.position.x, player.position.z] = pushOut(player.position.x, player.position.z);
 }
 WORKS.forEach(applyWork);
 WORKS.forEach(workModel);

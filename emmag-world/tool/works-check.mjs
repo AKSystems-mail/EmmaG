@@ -24,6 +24,8 @@ await ev(`window.__w.workFill()`);
 const res0 = await J(`window.__w.res ? window.__w.res() : null`);
 await ev(`window.__w.workGo(0)`);
 await sleep(800);
+await ev(`window.__w.tp(${works[0].x + 3}, ${works[0].z})`);   // stand inside where stage 1 lands
+await sleep(300);
 for (let st = 1; st <= 3; st++) {
   await ev(`window.__w.workTap()`);
   await sleep(400);
@@ -33,6 +35,9 @@ for (let st = 1; st <= 3; st++) {
   await sleep(900);
   const w = (await J(`window.__w.works()`))[0];
   console.log(`step ${st}: "${q && q.q}" -> ${q && q.a} [${q && q.head}] stage=${w.stage} kids=${w.kids} solid=${w.solid} res=${JSON.stringify(res)}`);
+  const pp = await J(`window.__w.pose()`), d = Math.hypot(pp.x - w.x, pp.z - w.z);
+  if (d < w.solid) throw new Error(`stage ${st}: base swallowed her, ${d.toFixed(2)} m from the centre, solid ${w.solid}`);
+  console.log(`  push: ${d.toFixed(2)} m from centre (solid ${w.solid})`);
   if (st === 1) await p.screenshot?.({ path: 'tool/.works-s1.png' }).catch(() => {});
   if (st === 3) await p.screenshot?.({ path: 'tool/.works-s3.png' }).catch(() => {});
 }
