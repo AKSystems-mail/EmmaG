@@ -8767,7 +8767,21 @@ function workModel(w) {
             if (pa.getY(i) < h * 0.35) rr = Math.max(rr, Math.hypot(pa.getX(i), pa.getZ(i)));
           }
         });
-        w.solid.r = Math.min(13, rr);
+        w.solid.r = Math.min(25, rr);
+        // the model is wider than the stage-3 circle she was walked out of: the same
+        // push-out applyWork uses, or she stands inside the base looking at its inside
+        [player.position.x, player.position.z] = pushOut(player.position.x, player.position.z);
+        // the camp was set at the old rim and can end up under the finished base
+        const ci = save.camps.findIndex((c) => c.work === w.def.id);
+        if (ci >= 0) {
+          const c = save.camps[ci], need = w.solid.r + 11;
+          const dx = c.x - w.x, dz = c.z - w.z, d = Math.hypot(dx, dz) || 1;
+          if (d < need) {
+            c.x = Math.round(w.x + (dx / d) * need); c.z = Math.round(w.z + (dz / d) * need);
+            const cc = camps.find((q) => q.i === ci);
+            if (cc) { cc.x = c.x; cc.z = c.z; cc.g.position.set(c.x, 0, c.z); }
+          }
+        }
         persist();
       } catch (e) { console.warn('work model', url, e); }
     }, undefined, () => {});
