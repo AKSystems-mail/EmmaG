@@ -3,7 +3,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { clone as skClone } from 'three/addons/utils/SkeletonUtils.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { makeProblem, stepLevel, MAX_LEVEL } from './math.js';
-import { makeIsle, B as ISLE_B, NAME as ISLE_NAME, COL as ISLE_COL } from './isle.js';
+import { S as ISLE_S, makeIsle, B as ISLE_B, NAME as ISLE_NAME, COL as ISLE_COL } from './isle.js';
 import { spinSplit } from './spin.js';
 import { Sound } from './audio.js';
 import { portalGlow } from './portal.js';
@@ -63,6 +63,9 @@ save.placed ||= []; save.carry ||= -1;
 // the island: its edits are a sparse diff of a seeded world, so an untouched island
 // costs nothing and a heavily built one costs ~12 bytes a block
 save.isle ||= { edits: {}, held: ISLE_B.plank, mode: 0, on: false, ever: 0 };   // dreams carried home (the giant's door), and the one in her hands
+// a save from another island size (the 96 m walkthrough) would put her edits in the wrong
+// place and her saved spot possibly under the sea: start the land over, keep her ever/held
+if (save.isle.v !== ISLE_S) Object.assign(save.isle, { edits: {}, at: null, on: false, v: ISLE_S });
 save.painting ||= ''; save.giftDay ||= '';
 // ponytail: a full quota drops the write instead of the frame -- postcards are ~1 MB
 // of the 5 MB budget; prune save.postcards harder if kids hit it
@@ -2265,7 +2268,7 @@ const chordHitsPond = (pd, ax, az, bx, bz) => {
   return Math.hypot(ax + dx * t - pd.x, az + dz * t - pd.z) < pd.r + 0.6;
 };
 function groundAt(x, z, yRef = 1e3) {
-  if (inIsle) return isle.ground(x, z);
+  if (inIsle) return isle.ground(x, z, yRef);      // the height she is at, so a canopy is a roof
   if (inCave) return caveGround(x, z);
   // highest surface wins, and nothing breaks early: a stone under a bridge used to
   // win the loop before the deck was looked at, and she dropped onto it mid-plank
@@ -4016,6 +4019,7 @@ function objectives() {
 function updateObjective() {
   const el = $('#obj'), sw = $('#objsw');
   if (!el) return;
+  const put = (html) => { if (el._h !== html) { el._h = html; el.innerHTML = html; } };   // called every frame: same words, no write
   if (inIsle) {
     if (sw) sw.hidden = true;
     let best = null, bd = 1e9;
@@ -4027,14 +4031,14 @@ function updateObjective() {
     // seven plugged gates are the whole of the island's goal: one number she can watch go down
     const gates = isle.gates();
     const open = gates.filter((g) => g.open).length;
-    el.innerHTML = inHub
+    put(inHub
       ? `The island he built <small>${open}/${gates.length} paths open</small>`
-      : `${isle.SECTION[best.i]} <small>${gates[best.i].open ? 'open' : 'blocked'} · ${Math.round(bd)} m</small>`;
+      : `${isle.SECTION[best.i]} <small>${gates[best.i].open ? 'open · ' : ''}${Math.round(bd)} m</small>`);
     return;
   }
   if (inCave) {
     if (sw) sw.hidden = true;
-    el.innerHTML = `Crystals <b>${caveFound}/3</b>`;
+    put(`Crystals <b>${caveFound}/3</b>`);
     return;
   }
   objList = objectives();
@@ -4044,7 +4048,7 @@ function updateObjective() {
   if (!objId || !objList.some((o) => o.id === objId)) objId = objList[0].id;
   const o = objList.find((q) => q.id === objId) || objList[0];
   const d = Math.round(Math.hypot(o.x - player.position.x, o.z - player.position.z));
-  el.innerHTML = `<b>${o.label}</b> · ${d}m${o.sub ? ` · ${o.sub}` : ''}`;
+  put(`<b>${o.label}</b> · ${d}m${o.sub ? ` · ${o.sub}` : ''}`);
   if (sw) sw.hidden = objList.length < 2;
 }
 
@@ -4317,9 +4321,18 @@ function updateNear() {
       near = { kind: 'isleDoor' };
       return;
     }
-    promptEl.hidden = !!save.isle.taught;    // taught once, then the BREAK/PLACE button is the whole story
+    // a closed gate is the one place the island says what it wants: she is standing at
+    // the job. Elsewhere the HUD's section name and metres are the whole story
+    let gp = null, gd = isle.padR + 7;
+    for (const p of isle.pads) {
+      const d = Math.hypot(p.x - player.position.x, p.z - player.position.z);
+      if (d < gd) { gd = d; gp = p; }
+    }
+    const shut = !!gp && !isle.gates()[gp.i].open;
+    promptEl.hidden = !!save.isle.taught && !shut;
     actEl.hidden = false;
     if (!save.isle.taught) promptEl.textContent = 'Tap a block to clear it';
+    else if (shut) promptEl.textContent = 'Clear the bushes to open this path';
     actEl.textContent = isleMode ? 'Place' : 'Break';
     near = { kind: 'isle' };
     return;
@@ -6081,6 +6094,7 @@ function enterIsle(from, at0, keepOn = true) {
   if (inIsle || isleFade) return;
   isleFade = true;
   isleReturn = from || { x: player.position.x, z: player.position.z, ry: player.rotation.y };
+  if (keepOn) save.isle.ret = [isleReturn.x, isleReturn.z, isleReturn.ry];   // where 'Go home' goes after a reload
   $('#fade').classList.add('on');
   promptEl.hidden = true; actEl.hidden = true; near = null;
   sfx.portal();
@@ -6099,12 +6113,15 @@ function enterIsle(from, at0, keepOn = true) {
     camYaw = player.rotation.y + Math.PI; camNear = 9.6;
     save.isle.at = [player.position.x, player.position.z, player.rotation.y];
     save.isle.on = keepOn;
+    const fresh = !save.isle.ever;
     save.isle.ever = 1;   // the door never closes on her again, winter or not
     persist();
     sfx.setTheme('isle');
     $('#fade').classList.remove('on');
     isleFade = false;
     toast('The island he built while he slept');
+    // the one thing she has to be told: the seven paths are behind bushes, and tapping clears them
+    if (fresh) setTimeout(() => { if (inIsle) toast('Seven paths hide under the bushes — clear them'); }, 2900);
     updateObjective();
   }, 300);
 }
@@ -6154,6 +6171,10 @@ function isleTap(cxp, cyp) {
     // names both blocks, so the refusal reads as a rule and not as one rock she cannot dig
     if (id === ISLE_B.crystal || id === ISLE_B.glow) { toast('Crystal and lantern hold the island up. They stay.'); return; }
     isle.set(hit.x, hit.y, hit.z, 0);
+    if (id === ISLE_B.bramble) {             // the only countable progress on the island
+      const n = isle.gates().filter((g) => g.open).length;
+      if (n > (save.isle.open | 0)) { save.isle.open = n; toast(n >= 7 ? 'Every path is open!' : `A path is open · ${n}/7`); }
+    }
     save.isle.held = id;                     // what she broke is what she can put back
     save.isle.taught = 1;
     paintHeld();
@@ -6161,10 +6182,9 @@ function isleTap(cxp, cyp) {
     persist();
   } else {
     const x = hit.x + hit.nx, y = hit.y + hit.ny, z = hit.z + hit.nz;
-    if (isle.at(x, y, z)) return;
     if (Math.hypot(x + 0.5 - player.position.x, z + 0.5 - player.position.z) < 1.2
         && y < player.position.y + 1.9 && y + 1 > player.position.y) return;   // not inside her
-    isle.set(x, y, z, save.isle.held || ISLE_B.plank);
+    if (!isle.set(x, y, z, save.isle.held || ISLE_B.plank)) return;   // out of the world, or already there
     sfx.blip(320, 0.09, 'square', 0.10);
     persist();
   }
@@ -8786,11 +8806,14 @@ ensureDreams();   // needs the camps and the giant to exist first
 // ?isle boots straight onto the island: the door wants seven dreams home, which is a
 // long walk for a debug run
 if (ISLE_FLAG) {
-  save.placed = [0, 1, 2, 3, 4, 5, 6]; doorOpen = true;
+  doorOpen = true;
   setTimeout(() => enterIsle({ x: 45, z: 71, ry: 0 }, save.isle.at, false), 500);   // flag only, not saved
 }
 // a reload or a slept tablet comes back to the island, where she was, not to the meadow
-else if (save.isle.on) setTimeout(() => enterIsle({ x: 45, z: 71, ry: 0 }, save.isle.at), 500);
+else if (save.isle.on) setTimeout(() => {
+  const [x, z, ry] = save.isle.ret || [45, 71, 0];
+  enterIsle({ x, z, ry }, save.isle.at);
+}, 500);
 refreshChunks(player.position.x, player.position.z, true);
 ensureRegion(Math.floor(player.position.x / R), Math.floor(player.position.z / R));
 // the puzzle hall is parked, not deleted: lab.js stays for the word-tile game

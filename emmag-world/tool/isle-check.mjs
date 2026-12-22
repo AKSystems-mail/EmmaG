@@ -72,6 +72,8 @@ for (const [x, z] of mouth(isle.pads[0])) for (let y = 0; y < H; y++) {
 assert(broke > 0, 'no bramble at the gate');
 assert(isle.editCount() === before + broke, `edits: ${isle.editCount()} vs ${before + broke}`);
 assert(isle.gates()[0].open, 'gate 0 did not open after its plug was cleared');
+for (const [x, z] of mouth(isle.pads[0])) for (let y = 1; y < H; y++)
+  assert(isle.at(x, y, z) !== B.bramble, `bramble left in the cleared mouth at ${x},${y},${z}`);
 assert(!isle.gates()[1].open, 'gate 1 opened by itself');
 const st = isle.stats();
 console.log(`broke ${broke} blocks; edits saved ${isle.editCount()}`);
@@ -90,4 +92,26 @@ assert(mid.tris < 1.6e6, `too many triangles: ${mid.tris}`);
 // determinism: a second call with no edits is the same island
 const a = makeIsle(777), b = makeIsle(777);
 assert(a.ground(10.5, 10.5) === b.ground(10.5, 10.5) && a.ground(120.5, 200.5) === b.ground(120.5, 200.5));
+// collision under a roof, a canopy, and a dug pit after a reload
+{
+  const i2 = makeIsle(777);
+  let canopy = 0, under = 0;
+  for (let x = 1; x < S - 1 && canopy < 20; x++) for (let z = 1; z < S - 1 && canopy < 20; z++) for (let y = 3; y < H - 3; y++) {
+    if (i2.at(x, y, z) !== B.leaves || i2.at(x, y - 1, z) || i2.at(x, y - 2, z)) continue;
+    let g = y - 1; while (g >= 0 && !i2.at(x, g, z)) g--;
+    canopy++;
+    const [qx, qz] = i2.pushOut(x + 0.5, z + 0.5, g + 1);
+    if (Math.hypot(qx - x - 0.5, qz - z - 0.5) < 0.05) under++;
+    break;
+  }
+  assert(canopy > 0 && under === canopy, `walkable under canopy: ${under}/${canopy}`);
+  const cx = 150, cz = 150, base = i2.ground(cx, cz);
+  for (let k = 1; k <= 3; k++) i2.set(cx, base - k, cz, 0);
+  const j = makeIsle(777, JSON.parse(JSON.stringify(i2.edits)));
+  assert(j.ground(cx, cz, base) === base - 3, `dug pit reloaded at ${j.ground(cx, cz, base)}`);
+  const rx0 = 155, rz0 = 150, rb = i2.ground(rx0, rz0);
+  i2.set(rx0, rb + 2, rz0, B.plank);
+  const [rx, rz] = i2.pushOut(rx0 + 0.5, rz0 + 0.5, rb);
+  assert(Math.hypot(rx - rx0 - 0.5, rz - rz0 - 0.5) < 0.05, 'a plank over her head shoved her');
+}
 console.log('isle-check: OK');

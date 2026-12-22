@@ -94,7 +94,7 @@ export function makeIsle(seed = 1, edits = {}) {
     for (let x = 0; x < S; x++) for (let z = 0; z < S; z++) {
       const i = z * S + x, h = hm[i];
       if (h < 0) continue;
-      if (x === 0 || z === 0 || x === S - 1 || z === S - 1) { hm[i] = Math.min(h, 2); changed = true; continue; }
+      if (x === 0 || z === 0 || x === S - 1 || z === S - 1) { if (h > 2) { hm[i] = 2; changed = true; } continue; }
       for (const [ox, oz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
         const hn = hm[(z + oz) * S + (x + ox)];
         if (hn >= 0 && h > hn + 1) { hm[i] = hn + 1; changed = true; break; }
@@ -160,7 +160,6 @@ export function makeIsle(seed = 1, edits = {}) {
         if (Math.abs(dx) + Math.abs(dz) > rr + 1) continue;
         if (dx === 0 && dz === 0 && dy <= th - 1) continue;
         if (at(x + dx, h + dy, z + dz) === B.air) put(x + dx, h + dy, z + dz, B.leaves);
-        if (rr === 2 && Math.abs(dx) + Math.abs(dz) === 2 && hash(x + dx, dy, z + dz, sd) > 0.65) continue;   // ragged edge, not a slab
       }
     }
   }
@@ -187,7 +186,8 @@ export function makeIsle(seed = 1, edits = {}) {
     const gx = p.x - Math.cos(a) * (padR + 1), gz = p.z - Math.sin(a) * (padR + 1);
     for (let t = -10; t <= 10; t++) {                       // a 21 m mouth on a 56 m pad
       const x = Math.round(gx + Math.cos(a + Math.PI / 2) * t), z = Math.round(gz + Math.sin(a + Math.PI / 2) * t);
-      const top = surfaceTop(x, z);
+      let top = surfaceTop(x, z);
+      while (top > 1 && at(x, top - 1, z) === B.bramble) top--;   // the plug is the top of the stack, not a layer on it
       if (!top || top >= H - 2) continue;
       put(x, top, z, B.bramble); put(x, top + 1, z, B.bramble);
       (p.gate ||= []).push(`${x},${top},${z}`, `${x},${top + 1},${z}`);
@@ -195,9 +195,12 @@ export function makeIsle(seed = 1, edits = {}) {
   }
 
   // ---------------------------------------------------------------- edits
+  // columns she has touched keep their real height even if it is low, or a dug hole
+  // three deep would reload as a wall and shove her out of it
+  const dug = new Set();
   for (const k in edits) {
     const [x, y, z] = k.split(',').map(Number);
-    put(x, y, z, edits[k]);
+    put(x, y, z, edits[k]); dug.add(z * S + x);
   }
   recalc();
 
@@ -218,22 +221,23 @@ export function makeIsle(seed = 1, edits = {}) {
   // the sea and the rim of the world are walls, not floors: she cannot swim yet, so
   // the shoreline is where the island ends. A wall she cannot see is kinder than a
   // metre of water she cannot get out of.
-  // a column she has touched keeps its real height even if it is low, or digging a
-  // hole three deep would turn her own hole into a wall and shove her out of it
-  const dug = new Set();
-  const topOf = (bx, bz) => {
+  // topOf takes her feet height: a canopy or a roof over her head is a ceiling, not a
+  // wall, so only the highest block low enough to step on counts as the floor
+  const topOf = (bx, bz, py = 1e3) => {
     if (!inside(bx, bz)) return 8;
-    const k = bz * S + bx, t = cols[k];
+    const k = bz * S + bx;
+    let t = Math.min(cols[k], Math.floor(py + STEP));
+    while (t > 0 && !at(bx, t - 1, bz)) t--;
     return t <= WATER_Y && !dug.has(k) ? 8 : t;
   };
-  const ground = (x, z) => topOf(Math.floor(x), Math.floor(z));
+  const ground = (x, z, py) => topOf(Math.floor(x), Math.floor(z), py);
   function pushOut(x, z, py) {
     for (let it = 0; it < 3; it++) {
       let hit = false;
       const x0 = Math.floor(x - BODY), x1 = Math.floor(x + BODY);
       const z0 = Math.floor(z - BODY), z1 = Math.floor(z + BODY);
       for (let bx = x0; bx <= x1; bx++) for (let bz = z0; bz <= z1; bz++) {
-        const t = topOf(bx, bz);
+        const t = topOf(bx, bz, py);
         // bramble and leaves are never a step up: a wall she can walk over is a gate
         // she never has to clear, and the overgrowth is the only gate in the game
         const top = at(bx, t - 1, bz);
@@ -273,9 +277,9 @@ export function makeIsle(seed = 1, edits = {}) {
   }
 
   // ---------------------------------------------------------------- meshing
-  // One geometry per 16x16 chunk, rebuilt only when a block in it changes. Faces
+  // One geometry per 32x32 chunk, rebuilt only when a block in it changes. Faces
   // that cannot be seen are never made, which is why an island this size costs
-  // about a hundred thousand triangles instead of a million.
+  // a quarter million triangles instead of a million.
   const scene = new THREE.Scene();
   // the doorway gets the same swirl as his circle: rings standing in the opening and dots
   // of light climbing out, so the way home is the brightest thing on the hub
@@ -322,6 +326,7 @@ export function makeIsle(seed = 1, edits = {}) {
         // island read as a sticker sheet without it
         const j = 0.94 + hash(x, y, z, seed) * 0.12;
         for (const f of FACE) {
+          if (y === 0 && f.n[1] === -1) continue;     // nothing under the world to see
           if (at(x + f.n[0], y + f.n[1], z + f.n[2])) continue;
           const sh = f.s * j;
           // corners are listed clockwise seen from outside, so they are walked
@@ -365,7 +370,10 @@ export function makeIsle(seed = 1, edits = {}) {
   scene.add(water);
 
   // ---------------------------------------------------------------- edits + save
-  let changed = 0;
+  let changed = 0, nEdits = 0;
+  for (const k in edits) nEdits++;
+  // gates() is asked once a frame and a gate is ~52 keys: it is cached, and only an edit clears it
+  const gateCache = [];
   function set(x, y, z, id) {
     if (!inside(x, z) || y < 0 || y >= H) return false;
     const was = at(x, y, z);
@@ -381,8 +389,11 @@ export function makeIsle(seed = 1, edits = {}) {
     if (lz === 0 && z > 0) rebuild(Math.floor(x / CH) + Math.floor((z - 1) / CH) * NCH);
     if (lz === CH - 1 && z < S - 1) rebuild(Math.floor(x / CH) + Math.floor((z + 1) / CH) * NCH);
     if (id !== was) {
-      edits[key(x, y, z)] = id;
+      const ek = key(x, y, z);
+      if (!(ek in edits)) nEdits++;
+      edits[ek] = id;
       changed++;
+      gateCache.length = 0;
     }
     return true;
   }
@@ -406,9 +417,14 @@ export function makeIsle(seed = 1, edits = {}) {
     pads, SECTION,
     // a pad is open when the wall of bushes across its mouth is gone. Every gate is a
     // place she has to be, so this is the island's progress: nothing else is saved.
-    gates: () => pads.map((p) => ({ i: p.i, name: SECTION[p.i], x: p.x, z: p.z,
-      open: (p.gate || []).every((k) => { const [x, y, z] = k.split(',').map(Number); return at(x, y, z) !== B.bramble; }) })),
-    edits, editCount: () => Object.keys(edits).length,
+    gates: () => pads.map((p) => {
+      if (gateCache[p.i] === undefined) gateCache[p.i] = (p.gate || []).every((k) => {
+        const [x, y, z] = k.split(',').map(Number); return at(x, y, z) !== B.bramble;
+      });
+      return { i: p.i, name: SECTION[p.i], x: p.x, z: p.z, open: gateCache[p.i] };
+    }),
+    padR,
+    edits, editCount: () => nEdits,
     stats: () => {
       let tris = 0, draws = 0;
       for (const m of meshes) if (m) { tris += (m.geometry.attributes.position.count / 4) * 2; if (m.visible) draws++; }   // quads, two tris each
@@ -419,7 +435,6 @@ export function makeIsle(seed = 1, edits = {}) {
       doorGlow.tick(performance.now() / 1000, true);
       // the island has no sun of its own: it borrows the overworld's mood, lifted so
       // that night is moonlit blue rather than black, because she builds at 8pm
-      const l = 0.3 + 0.7 * day;
       scene.background.copy(skyCol).lerp(NIGHT_TINT, (1 - day) * 0.45);
       scene.fog.color.copy(scene.background);
       scene.fog.far = 150;

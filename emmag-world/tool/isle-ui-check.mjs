@@ -48,10 +48,20 @@ const ok = (c, m) => { console.log((c ? 'ok   ' : 'FAIL ') + m); if (!c) fails++
   console.log('isleGo took', Date.now() - t0, 'ms (incl. the 1.5 s wait);', JSON.stringify(info));
   ok(info && info.in === true, 'island: she is on it');
   ok(info.chunks === 100, `island: ${info.chunks} chunks of 32 m`);
-  ok(info.tris > 350000 && info.tris < 600000, `island: ${(info.tris / 1000).toFixed(0)}k triangles`);
+  ok(info.tris > 250000 && info.tris < 300000, `island: ${(info.tris / 1000).toFixed(0)}k triangles`);
   ok(info.draws <= 100, `island: ${info.draws} draws at the hub (fog culled)`);
   const rad = info.pads.map(([x, z]) => Math.round(Math.hypot(x - 152, z - 152)));
   ok(rad.every((r) => r > 85 && r < 105), `island: pads at ${rad.join('/')} m from the centre`);
+
+  // the island's lesson, said once on arrival and then left to the button and the HUD
+  const txt = (s) => ev(`(document.querySelector('${s}')?.textContent || '').trim()`);
+  const showing = (s) => ev(`document.querySelector('${s}').classList.contains('on')`);
+  ok((await txt('#toast')) === 'The island he built while he slept' && (await showing('#toast')), `arrival toast: "${await txt('#toast')}"`);
+  ok((await txt('#prompt')) === 'Tap a block to clear it', `first lesson: "${await txt('#prompt')}"`);
+  ok((await txt('#act')) === 'Break', `action button: "${await txt('#act')}"`);
+  ok(/^The island he built\s*0\/7 paths open$/s.test(await ev(`document.querySelector('#obj').innerText`)), `HUD: "${(await txt('#obj'))}"`);
+  await sleep(1900);
+  ok((await txt('#toast')).startsWith('Seven paths hide under the bushes'), `second toast: "${await txt('#toast')}"`);
 
   // she walks on it
   const p0 = await J(`window.__w.pose()`);
