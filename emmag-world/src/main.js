@@ -1038,6 +1038,20 @@ function giantClear(x, z, wet) {
   return true;
 }
 function pickGiantSpot() {
+  // he belongs to the start, not 460 m out: dry flat ground 30-54 m from the first camp,
+  // so the ring, the camp and the giant are one clearing instead of three destinations.
+  // Never mind who asks first (the works ask on load, before ensureDreams): the rule is
+  // the same for every caller or the ring ends up an ocean away from his feet
+  const c0 = { x: R / 2, z: R / 2 };
+  for (const rad of [30, 38, 46, 54]) {
+    for (let i = 0; i < 48; i++) {
+      const a = (i / 48) * Math.PI * 2;
+      const x = c0.x + Math.cos(a) * rad, z = c0.z + Math.sin(a) * rad;
+      if (inWater(x, z, 9) || hillAt(x, z) > 0.08) continue;
+      GIANT_AT = { x, z };
+      return GIANT_AT;
+    }
+  }
   const cells = [];
   for (let r = 0; r < 6; r++) for (let dx = -r; dx <= r; dx++) for (let dz = -r; dz <= r; dz++) {
     if (Math.max(Math.abs(dx), Math.abs(dz)) === r) cells.push([1 + dx, -1 + dz]);
@@ -3427,23 +3441,9 @@ function glowBall(col, r = 0.55) {
 
 function ensureDreams() {
   if (dreamSites.length) return;
-  // he belongs to the start, not 300 m out: pick his spot 26 m from the first camp, so
-  // the ring, the camp and the giant are one clearing instead of three destinations
-  if (!GIANT_AT) {
-    // dry and flat is the whole test now: the chunk builder strips trees inside his
-    // clearing anyway, and the old 45 m water rule only pushed him a chunk away
-    const c0 = { x: R / 2, z: R / 2 };   // the spawn: fixed for every save
-    outer: for (const rad of [30, 38, 46, 54]) {
-      for (let i = 0; i < 48; i++) {
-        const a = (i / 48) * Math.PI * 2;
-        const x = c0.x + Math.cos(a) * rad, z = c0.z + Math.sin(a) * rad;
-        if (inWater(x, z, 9) || hillAt(x, z) > 0.08) continue;
-        GIANT_AT = { x, z };
-        break outer;
-      }
-    }
-    if (!GIANT_AT) GIANT_AT = pickGiantSpot();
-  }
+  // near the start by construction: pickGiantSpot owns the rule and the works already
+  // asked for him on load, so there is nothing left to decide here
+  if (!GIANT_AT) GIANT_AT = pickGiantSpot();
   ensureGiant();
   // the ring stands in the open beside the first camp, so the walk home is short
   const c = { x: R / 2, z: R / 2 };
@@ -3658,7 +3658,7 @@ function liftDream(s) {
   burst(s.g.position.clone().setY(1.2), s.col, 26, 3.4);
   sfx.chime();
   if (ringGrp) ringGrp.visible = true;
-  toast(`A dream of the giant. Carry it to the Dream Ring.`);
+  toast(`A dream of the giant. Carry it to the Dream Ring.`, 8000);   // 3x: a 7-year-old reads it
   hud(); updateObjective();
 }
 
@@ -3689,10 +3689,10 @@ function placeDream() {
   dreamGlow();
   hud(); updateObjective(); doorCheck();
   const n = dreamsHome();
-  toast(`The ring remembers (${n}/${DREAM_SOCKETS}). The giant murmurs: “${DREAM_LINES[i]}”`);
+  toast(`The ring remembers (${n}/${DREAM_SOCKETS}). The giant murmurs: “${DREAM_LINES[i]}”`, 9000);
   if (n < DREAM_SOCKETS) return;
   if (giant && giant.awake) return;                     // doorCheck opened it
-  toast('Seven dreams are home. Now the giant must wake.');
+  toast('Seven dreams are home. Now the giant must wake.', 8000);
 }
 
 function doorCheck() {
@@ -3703,11 +3703,11 @@ function doorCheck() {
   burst(new THREE.Vector3(ringAt.x, 2, ringAt.z), 0xbfe9ff, 60, 6);
   sfx.restore();
   logJournal('The giant’s door opened.');
-  toast('The door opens. The giant built it for you 🌿');
+  toast('The door opens. The giant built it for you 🌿', 8000);
 }
 
 function doorTap() {
-  if (!doorOpen) { toast(giant && giant.awake ? `The portal is dark: ${dreamsHome()}/7 dreams are home.` : `The portal sleeps while he sleeps.`); return; }
+  if (!doorOpen) { toast(giant && giant.awake ? `The portal is dark: ${dreamsHome()}/7 dreams are home.` : `The portal sleeps while he sleeps.`, 8000); return; }
   enterIsle();
 }
 
@@ -9144,7 +9144,7 @@ if (DBG) window.__w = {
   cast: () => [...friends.values()].map((f) => ({ name: f.name, met: f.met, q: save.quests[f.name] | 0,
     at: [+f.g.position.x.toFixed(1), +f.g.position.z.toFixed(1)] })),
   addRes: (r, n) => { save.res[r] = (save.res[r] | 0) + n; hud(); persist(); },
-  giantDbg: () => giant && { wet: inWater(giant.x, giant.z, 0), gy: +giant.g.position.y.toFixed(2), stone: giant.stone.length, kids: giant.g.children.length, awake: giant.awake, col: giant.stone[0] && '#' + giant.stone[0].color.getHexString(), at: [+giant.x.toFixed(1), +giant.z.toFixed(1)] },
+  giantDbg: () => giant && { wet: inWater(giant.x, giant.z, 0), gy: +giant.g.position.y.toFixed(2), stone: giant.stone.length, kids: giant.g.children.length, awake: giant.awake, col: giant.stone[0] && '#' + giant.stone[0].color.getHexString(), at: [+giant.x.toFixed(1), +giant.z.toFixed(1)], ry: +giant.g.rotation.y.toFixed(3) },
   grassDbg: () => { const p = pools.grass; if (!p) return 'no pool';
     const bb = p.geometry.boundingBox || (p.geometry.computeBoundingBox(), p.geometry.boundingBox);
     const m = new THREE.Matrix4(), v = new THREE.Vector3(), q = new THREE.Quaternion(), s = new THREE.Vector3(), out = [];
