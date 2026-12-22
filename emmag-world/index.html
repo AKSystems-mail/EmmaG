@@ -97,6 +97,14 @@
 #obj { font-size:12px; letter-spacing:.02em; opacity:.75; margin-top:4px; max-width:230px; pointer-events:auto; cursor:pointer; }
 #obj b { color:#f2a0c8; font-weight:600; }
 #objrow { display:flex; align-items:center; gap:9px; margin-top:4px; pointer-events:auto; }
+@media (max-width:560px) {
+  /* clear the top buttons (Switch was under them) and stop short of the minimap,
+     which sits top-right from 52px down: the row used to run under it */
+  #objrow { margin-top:22px; max-width:calc(100vw - 136px); }
+  #obj { flex:1 1 auto; min-width:0; }
+  #objsw { flex:0 0 auto; }
+  #res { max-width:calc(100vw - 136px); flex-wrap:wrap; row-gap:2px; }
+}
 #objrow #obj { margin-top:0; }
 #book, #camp { padding:7px 13px; font:800 12px system-ui; }
 #objsw { padding:5px 11px; font:800 11px system-ui; }
@@ -121,6 +129,9 @@
 #map { cursor:pointer; }
 #fade { position:fixed; inset:0; background:#05040a; opacity:0; pointer-events:none; transition:opacity .3s ease; z-index:60; }
 #fade.on { opacity:1; }
+#flyArrow { position:fixed; left:50%; top:24%; width:58px; height:58px; pointer-events:none; z-index:40; color:#fff;
+  transform:translate(-50%,-50%); filter:drop-shadow(0 2px 6px rgba(0,0,0,.45)); transition:color .2s; }
+#flyArrow svg { width:100%; height:100%; display:block; }
 #medal { position:fixed; inset:0; display:grid; place-items:center; pointer-events:none; z-index:62; opacity:0; transition:opacity .35s ease; }
 #medal.on { opacity:1; }
 #medal .mcard { display:flex; flex-direction:column; align-items:center; }
@@ -133,11 +144,12 @@
   color:#fff8e0; text-shadow:0 2px 14px rgba(0,0,0,.7); }
 #bigmap { position:fixed; inset:0; display:grid; place-items:center; background:rgba(8,7,18,.30); backdrop-filter:blur(2px); z-index:35; }
 #bigmap[hidden] { display:none; }
-#bigmap .sheet { display:grid; gap:10px; justify-items:center; position:relative; }
-#bigmapc { touch-action:none; width:min(78vw,70vh); height:min(78vw,70vh); border-radius:50%;
+#bigmap .sheet { display:grid; gap:10px; justify-items:center; position:relative;
+  --bm:min(78vw,70vh,calc(100vh - 160px)); }   /* keeps room for the goal chips on a phone on its side */
+#bigmapc { touch-action:none; width:var(--bm); height:var(--bm); border-radius:50%;
   background:radial-gradient(circle at 50% 45%, rgba(20,28,54,.62), rgba(8,12,26,.62));
   border:1px solid rgba(255,255,255,.22); box-shadow:0 20px 60px rgba(0,0,0,.45); }
-#bigchips { display:flex; gap:6px; flex-wrap:wrap; justify-content:center; max-width:min(78vw,70vh); }
+#bigchips { display:flex; gap:6px; flex-wrap:wrap; justify-content:center; max-width:max(var(--bm),min(78vw,320px)); }
 #bigchips button { padding:7px 12px; border-radius:999px; border:1px solid rgba(255,255,255,.2);
   background:rgba(20,16,40,.5); color:#efe6ff; font:700 11px ui-rounded, system-ui, sans-serif; }
 #bigchips button.on { background:rgba(242,160,200,.28); border-color:rgba(242,160,200,.65); color:#ffd9ec; }
@@ -176,7 +188,7 @@ body.photo #shot { display:block; }
 /* ---- one button system: cream sticker, ink outline, hard lip that
    presses down.  Last in the sheet on purpose, so it beats the
    per-button radii and gradients above instead of duplicating them. ---- */
-#go, #install, #mute, #book, #camp, #photo, #shot, #act, #bigclose, #booktabs button,
+#go, #catgo, #install, #mute, #book, #camp, #photo, #shot, #act, #bigclose, #booktabs button,
 .row button, #bookclose, #pdone, #tpclose, #tplist button, .choices button {
   font-family:inherit; font-weight:800; letter-spacing:.05em; color:#2a1a4a;
   border:2px solid #2a1a4a; border-radius:10px;
@@ -185,7 +197,7 @@ body.photo #shot { display:block; }
   transition:transform .07s ease, box-shadow .07s ease;
   -webkit-user-select:none; user-select:none; touch-action:manipulation;
 }
-#go:active, #mute:active, #book:active, #camp:active, #photo:active, #shot:active,
+#go:active, #catgo:active, #mute:active, #book:active, #camp:active, #photo:active, #shot:active,
 #act:active, #bigclose:active, #booktabs button:active, .row button:active, #bookclose:active,
 #pdone:active, #tpclose:active, #tplist button:active, .choices button:active {
   transform:translateY(4px); box-shadow:0 0 0 #2a1a4a, 0 2px 6px rgba(6,9,22,.3);
@@ -195,6 +207,12 @@ body.photo #shot { display:block; }
 #act { border-radius:50%; font-size:14px; text-transform:uppercase; }
 #bigclose { border-radius:50%; }
 #go { border-radius:14px; text-transform:uppercase; letter-spacing:.14em; }
+/* the badge the last errand earns: same sticker, gold, sits under PLAY */
+#catgo { display:block; margin:14px auto 0; padding:9px 22px; font-size:12px; border-radius:14px;
+  text-transform:uppercase; letter-spacing:.12em;
+  background:linear-gradient(180deg,#ffe9b0,#f2b8d4); }
+#catgo::before { content:'🏅 '; }
+#catgo[hidden] { display:none; }
 #install { display:block; margin:14px auto 0; padding:11px 24px; font-size:12px; text-transform:uppercase; }
 #install[hidden] { display:none; }
 /* book tabs are the same sticker buttons as the map chips, just smaller */
@@ -289,6 +307,7 @@ body.photo #shot { display:block; }
 
 <div id="medal" hidden><div class="mcard"><div class="coin">🏅</div><div class="mlbl"></div></div></div>
 <div id="fade"></div>
+<div id="flyArrow" hidden><svg viewBox="0 0 64 64"><path d="M32 5 L55 56 L32 44 L9 56 Z" fill="currentColor" stroke="#2b2b3a" stroke-width="3" stroke-linejoin="round"/></svg></div>
 
 <div id="bigmap" hidden>
   <div class="sheet">
@@ -303,11 +322,11 @@ body.photo #shot { display:block; }
     <h1>Emma Grace's Adventures 2</h1>
     <p>Wander, gather, and wake up the sleeping places. Fluffy is coming too.</p>
     <button id="go">Play</button>
-    <button id="catgo" hidden>Play as Fluffy</button>
+    <button id="catgo" hidden>Play as Fluffy<span id="catn"></span></button>
     <button id="install" hidden>Install app</button>
     <div class="hintline">Best in landscape · drag to look · stick to walk</div>
     <div class="hintline" style="margin-top:10px;opacity:.5;font-size:11px">
-      Trees, rocks, dock, path, grass &amp; flowers by Quaternius (CC0) · Rock flat by Kenney (CC0) · Cave scene by Brandon Jones (Toji) · Vines &amp; hibiscus by Poly by Google (CC-BY) · Crystal rock by Cheryl Fong (CC-BY) · Twine by Jakob Hippe · Rabbit by Čestmír Dammer (CC0)
+      Trees, rocks, dock, path, grass &amp; flowers by Quaternius (CC0) · Rock flat by Kenney (CC0) · Cave scene by Brandon Jones (Toji) · Vines &amp; hibiscus by Poly by Google (CC-BY) · Cattail by Poly by Google (CC-BY) · Paper airplane by Poly by Google (CC-BY) · Crystal rock by Cheryl Fong (CC-BY) · Twine by Jakob Hippe · Rabbit by Čestmír Dammer (CC0) · Stone Throne by arian.kh (CC-BY)
     </div>
   </div>
 </div>
