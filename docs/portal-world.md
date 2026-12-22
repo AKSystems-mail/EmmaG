@@ -279,6 +279,20 @@ The 96x96 island is a walkthrough, not the shipped one. Settled in conversation:
   channel and seen how clearing, the seven gates, the door and the day/night hand fit together.
 - **Then 10x.** Not before. The size target is the merge gate: the final island must be at least
   ten times the current 96x96x16, and it merges to `main` only after that. (Already in memory.)
+  **Done:** `emmag-world/src/isle.js` is now `S = 304`, `H = 16`, `CH = 32` (`NCH = 10`, 100 chunks),
+  the same 11.1x area. The walkthrough's layout is scaled by `K = S / 96 = 3.17` rather than retuned:
+  hub flat 38-54 m (clear of bramble inside 41 m), pads `padR = 28` at `padDist = 95`, coast 139 m,
+  noise wavelengths x3.17, the one-block-step pass 48 deep, gate mouths 21 m wide (~52 blocks a gate,
+  up from 14), the door stays human-sized at `cz - 28`. Save cap `ISLE_CAP = 30000` (~370 KB).
+  Render: chunk width raised 16 -> 32 so the whole island is 100 meshes, `cull(px, pz, fog.far)`
+  hides chunks past the fog every frame (93 of 100 from the hub, 35 from a corner), three's frustum
+  cull takes the rest; 460k triangles on the whole island, ~half in view. `isle.js` builds in
+  ~0.6 s on a desktop, so `enterIsle()` now runs behind the black fade instead of freezing before it.
+  Checks: `tool/isle-check.mjs` (headless layout/gates/edits/cull) and `tool/isle-ui-check.mjs`
+  (winter hides the ring and the goal, spring enters the island).
+  **Hidden until spring:** `ring.visible` now also requires `PORTAL_SEASON`, so in winter there is no
+  ring, no glow, no prompt, not with a dream in hand, and `dreamNext()` returns null so no island goal
+  reaches the HUD or the map even with `?portal`.
 - **It opens in spring, and in winter it does not exist.** Not a locked door, not a refused
   prompt: `doorOpen` is false all winter, so there is no surface, no light and no prompt at the
   ring. Nothing to explain, nothing to rattle. `?season=winter` reproduces it, `?season=spring`

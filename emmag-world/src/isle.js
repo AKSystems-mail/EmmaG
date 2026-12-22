@@ -12,10 +12,10 @@
 import * as THREE from 'three';
 import { portalGlow } from './portal.js';
 
-export const S = 96;        // blocks across; 1 block = 1 m
+export const S = 304;       // blocks across; 1 block = 1 m (10x the area of the 96 x 96 walkthrough)
 export const H = 16;        // how deep the world goes, underground included
-export const CH = 16;       // chunk width -> 6 x 6 = 36 draw calls at most
-export const NCH = S / CH;
+export const CH = 32;       // chunk width -> 10 x 10 = 100 chunks, and cull() drops the ones past the fog
+export const NCH = Math.ceil(S / CH);
 
 // the id stays "bramble" so old saves keep loading; the word she reads is "Bushes"
 export const B = { air: 0, grass: 1, dirt: 2, log: 3, plank: 4, stone: 5, cobble: 6, sand: 7, brick: 8, leaves: 9, crystal: 10, bramble: 11, glow: 12 };
@@ -49,8 +49,11 @@ export function makeIsle(seed = 1, edits = {}) {
   // The shape is a height field, then a rule: no column is more than one block
   // taller than a neighbour. She can step exactly one block, so that rule is the
   // difference between an island she can walk across and a staircase she cannot.
-  const cx = S / 2, cz = S / 2, sea = 44;
-  const padR = 9, padDist = 30;
+  const cx = S / 2, cz = S / 2, sea = 139;
+  // every horizontal measure below is the 96 x 96 walkthrough's layout scaled by K, so the
+  // 304 x 304 island is the same shape with more room: hub 38-54 m, pads 28 m at 95 m, coast 139 m
+  const K = S / 96;
+  const padR = 28, padDist = 95;
   const lift = [0, 1, -2, 2, 0, 3, 1];        // quarry digs down, sky stands up
   const padAt = (i) => {
     const a = -Math.PI / 2 + i * Math.PI * 2 / 7;
@@ -73,20 +76,20 @@ export function makeIsle(seed = 1, edits = {}) {
   const hm = new Int16Array(S * S).fill(-1);   // -1 is sea
   for (let x = 0; x < S; x++) for (let z = 0; z < S; z++) {
     const r = Math.hypot(x - cx, z - cz);
-    const edge = sea + (noise(x, z, 26, seed) - 0.5) * 7;   // a coast that is not a circle
+    const edge = sea + (noise(x, z, 26 * K, seed) - 0.5) * 7 * K;   // a coast that is not a circle
     if (r > edge) continue;
-    let h = 4 + (noise(x, z, 22, seed + 3) - 0.5) * 2.2 + (noise(x, z, 9, seed + 4) - 0.5) * 1.1;
-    const hubW = 1 - smooth(r, 12, 17);
+    let h = 4 + (noise(x, z, 22 * K, seed + 3) - 0.5) * 2.2 + (noise(x, z, 9 * K, seed + 4) - 0.5) * 1.1;
+    const hubW = 1 - smooth(r, 12 * K, 17 * K);
     h = h * (1 - hubW) + 5 * hubW;                          // the hub she arrives on is flat
     for (const p of pads) {
       const w = 1 - smooth(Math.hypot(x - p.x, z - p.z), padR - 3, padR + 4);
       if (w > 0) h = h * (1 - w) + (5 + lift[p.i]) * w;     // pads are flat, eased into the land
     }
-    h = h * (1 - smooth(r, edge - 7, edge)) + 2 * smooth(r, edge - 7, edge);
+    h = h * (1 - smooth(r, edge - 7 * K, edge)) + 2 * smooth(r, edge - 7 * K, edge);
     hm[z * S + x] = Math.max(1, Math.round(h));
   }
   // the one-block rule, applied until nothing changes
-  for (let pass = 0; pass < 24; pass++) {
+  for (let pass = 0; pass < 48; pass++) {
     let changed = false;
     for (let x = 0; x < S; x++) for (let z = 0; z < S; z++) {
       const i = z * S + x, h = hm[i];
@@ -130,7 +133,7 @@ export function makeIsle(seed = 1, edits = {}) {
     if (i === 3) { put(p.x, y, p.z, B.crystal); put(p.x, y + 1, p.z, B.crystal); put(p.x + 1, y, p.z, B.crystal); }
     if (i === 5) { put(p.x, y, p.z, B.glow); put(p.x, y + 1, p.z, B.glow); }
     if (i === 6) { put(p.x, y, p.z, B.plank); put(p.x - 1, y, p.z, B.plank); put(p.x + 1, y, p.z, B.plank); }
-    const ox = p.x + 5, oz = p.z + 5;                       // one small thing in every paddock
+    const ox = p.x + Math.round(5 * K), oz = p.z + Math.round(5 * K);   // one small thing in every paddock
     const oy = surfaceTop(ox, oz);
     if (i === 2 || i === 4) for (let k = 0; k < 3; k++) put(ox, oy + k, oz, i === 2 ? B.cobble : B.stone);
     if (i === 4 || i === 5) tree(ox, oy, oz, seed + i + 9);
@@ -139,7 +142,7 @@ export function makeIsle(seed = 1, edits = {}) {
 
   // the way home. Three wide, four tall, unbreakable like crystal and glow,
   // because a door she can knock down is a door she can lose
-  const door = { x: Math.round(cx), z: Math.round(cz) - 9 };
+  const door = { x: Math.round(cx), z: Math.round(cz) - Math.round(9 * K) };
   {
     const dy = surfaceTop(door.x, door.z);
     door.y = dy;
@@ -168,7 +171,7 @@ export function makeIsle(seed = 1, edits = {}) {
     const top = surfaceTop(x, z);
     if (!top || at(x, top - 1, z) === B.sand) continue;
     const r = Math.hypot(x - cx, z - cz);
-    if (r < 13) continue;                                    // the hub is clear: she has to land somewhere
+    if (r < 13 * K) continue;                                // the hub is clear: she has to land somewhere
     if (pads.some((p) => Math.hypot(x - p.x, z - p.z) < padR + 1)) continue;
     const n = hash(x, 7, z, seed);
     if (n > 0.94) { put(x, top, z, B.bramble); put(x, top + 1, z, B.bramble); put(x, top + 2, z, B.bramble); }
@@ -182,7 +185,7 @@ export function makeIsle(seed = 1, edits = {}) {
   for (const p of pads) {
     const a = Math.atan2(p.z - cz, p.x - cx);
     const gx = p.x - Math.cos(a) * (padR + 1), gz = p.z - Math.sin(a) * (padR + 1);
-    for (let t = -3; t <= 3; t++) {
+    for (let t = -10; t <= 10; t++) {                       // a 21 m mouth on a 56 m pad
       const x = Math.round(gx + Math.cos(a + Math.PI / 2) * t), z = Math.round(gz + Math.sin(a + Math.PI / 2) * t);
       const top = surfaceTop(x, z);
       if (!top || top >= H - 2) continue;
@@ -199,12 +202,13 @@ export function makeIsle(seed = 1, edits = {}) {
   recalc();
 
   const key = (x, y, z) => `${x},${y},${z}`;
+  function recalcCol(x, z) {
+    let y = H - 1;
+    while (y >= 0 && !at(x, y, z)) y--;
+    cols[z * S + x] = y + 1;
+  }
   function recalc() {
-    for (let x = 0; x < S; x++) for (let z = 0; z < S; z++) {
-      let y = H - 1;
-      while (y >= 0 && !at(x, y, z)) y--;
-      cols[z * S + x] = y + 1;
-    }
+    for (let x = 0; x < S; x++) for (let z = 0; z < S; z++) recalcCol(x, z);
   }
 
   // ---------------------------------------------------------------- collision
@@ -309,7 +313,8 @@ export function makeIsle(seed = 1, edits = {}) {
     const pos = [], nor = [], col = [], idx = [];
     let n = 0;
     for (let x = cx0; x < cx0 + CH; x++) for (let z = cz0; z < cz0 + CH; z++) {
-      for (let y = 0; y < H; y++) {
+      const top = inside(x, z) ? cols[z * S + x] : 0;   // nothing above the top solid block
+      for (let y = 0; y < top; y++) {
         const id = at(x, y, z);
         if (!id) continue;
         c.setHex(COL[id] || 0xffffff);
@@ -352,7 +357,7 @@ export function makeIsle(seed = 1, edits = {}) {
   // the sea is one flat disc, not a million block faces: one draw call, no
   // transparency sorting to get wrong
   const water = new THREE.Mesh(
-    new THREE.CircleGeometry(sea + 14, 48),
+    new THREE.CircleGeometry(Math.hypot(S / 2, S / 2) + 8, 48),   // one disc over the whole map: no sand corners
     new THREE.MeshLambertMaterial({ color: 0x4aa8d8, transparent: true, opacity: 0.72 }),
   );
   water.rotation.x = -Math.PI / 2;
@@ -367,7 +372,7 @@ export function makeIsle(seed = 1, edits = {}) {
     if (was === id) return false;
     put(x, y, z, id);
     dug.add(z * S + x);
-    recalc();
+    recalcCol(x, z);
     rebuild(Math.floor(x / CH) + Math.floor(z / CH) * NCH);
     // a block on a chunk seam shows its neighbour's hole, so the neighbour goes too
     const lx = x % CH, lz = z % CH;
@@ -382,9 +387,21 @@ export function makeIsle(seed = 1, edits = {}) {
     return true;
   }
 
+  // the fog hides chunks past ~150 m, so nothing further is drawn: on a 304 m island the
+  // far side is out of sight from anywhere, which is what keeps the cost near the 96 m one
+  function cull(px, pz, far) {
+    const lim = (far + CH * 0.75) ** 2;
+    for (let i = 0; i < meshes.length; i++) {
+      const m = meshes[i];
+      if (!m) continue;
+      const dx = (i % NCH) * CH + CH / 2 - px, dz = Math.floor(i / NCH) * CH + CH / 2 - pz;
+      m.visible = dx * dx + dz * dz < lim;
+    }
+  }
+
   return {
-    scene, set, ray, ground, pushOut, recalc, at, topOf, WATER_Y,
-    hub: { x: cx + 0.5, z: cz + 0.5 },
+    scene, set, ray, ground, pushOut, recalc, at, topOf, WATER_Y, cull,
+    hub: { x: cx + 0.5, z: cz + 0.5, r: 13 * K },
     door,
     pads, SECTION,
     // a pad is open when the wall of bushes across its mouth is gone. Every gate is a
@@ -393,9 +410,9 @@ export function makeIsle(seed = 1, edits = {}) {
       open: (p.gate || []).every((k) => { const [x, y, z] = k.split(',').map(Number); return at(x, y, z) !== B.bramble; }) })),
     edits, editCount: () => Object.keys(edits).length,
     stats: () => {
-      let tris = 0;
-      for (const m of meshes) if (m) tris += (m.geometry.attributes.position.count / 4) * 2;   // quads, two tris each
-      return { tris, chunks: meshes.length, draws: scene.children.length };
+      let tris = 0, draws = 0;
+      for (const m of meshes) if (m) { tris += (m.geometry.attributes.position.count / 4) * 2; if (m.visible) draws++; }   // quads, two tris each
+      return { tris, chunks: meshes.length, draws: draws + scene.children.length - meshes.filter(Boolean).length };
     },
     setNight(day, skyCol) {
       // setNight runs once a frame while she is out here, so the swirl rides on it

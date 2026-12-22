@@ -3383,7 +3383,7 @@ const loadRelic = (i, name, h) => loadPack(`/models/relic_${name}.glb`, (gl) => 
 // 1.2u matched the old primitives but read as a thumbnail in play; 1.6 is
 // still under Emma's 2.03 and keeps the plinth from looking like a shelf
 DREAMS.forEach((d, i) => { if (RELIC_FILES[i]) loadRelic(i, RELIC_FILES[i], 1.6); });
-let meadowGlow = null, portalLight = null;
+let meadowGlow = null, portalLight = null, ringVis = null;
 const placedViews = [];   // the models standing in the ring, one per dream home
 
 const dreamCarry = () => (save.carry >= 0 && save.carry < DREAM_SOCKETS ? save.carry : -1);
@@ -3549,7 +3549,9 @@ function ensureDreams() {
   doorOpen = PORTAL_SEASON && (PORTAL_TEST || (dreamsHome() >= DREAM_SOCKETS && !!(giant && giant.awake)));
   // an open door has to be findable: hidden until the first dream was a dead end, because
   // the way to the island is the ring itself
-  ring.visible = doorOpen || save.carry >= 0 || save.placed.length > 0;
+  // nothing at all until spring: no ring, no glow, no stone slabs, not with a dream in her hands.
+  // once she has been through (save.isle.ever) it is hers for good.
+  ringVis = ring.visible = PORTAL_SEASON && (doorOpen || save.carry >= 0 || save.placed.length > 0);
 }
 
 // a placed dream does not just light a lamp: it floats on its slab and turns, so the
@@ -3681,7 +3683,7 @@ function doorTap() {
 
 // what the HUD and the map pin should point at: the one in her hands, else the next
 function dreamNext() {
-  if (!ringAt) return null;
+  if (!ringAt || !PORTAL_SEASON) return null;   // winter: no ring, so no goal pointing at one
   if (dreamCarry() >= 0) return { label: 'Take the dream to the Dream Ring', x: ringAt.x, z: ringAt.z, ready: true };
   if (PORTAL_TEST) return { label: 'Step through the portal', x: ringAt.x, z: ringAt.z, ready: true };
   const s = dreamSites.find((q) => !q.taken);
@@ -4021,7 +4023,7 @@ function updateObjective() {
       const d = Math.hypot(p.x - player.position.x, p.z - player.position.z);
       if (d < bd) { bd = d; best = p; }
     }
-    const inHub = Math.hypot(player.position.x - isle.hub.x, player.position.z - isle.hub.z) < 13;
+    const inHub = Math.hypot(player.position.x - isle.hub.x, player.position.z - isle.hub.z) < isle.hub.r;
     // seven plugged gates are the whole of the island's goal: one number she can watch go down
     const gates = isle.gates();
     const open = gates.filter((g) => g.open).length;
@@ -6064,7 +6066,8 @@ function leaveCave() {
 // and the meadow keeps its own sky while she is away.
 
 const ISLE_FLAG = /[?&]isle\b/.test(location.search);
-const ISLE_CAP = 6000;                       // ~73 KB of save, measured
+const ISLE_CAP = 30000;                      // ~370 KB of save: 5x the walkthrough's cap for 10x the land
+                                               // (one gate is 52 bramble blocks, so this is hundreds of gates' worth)
 
 function ensureIsle() {
   if (isle) return isle;
@@ -6077,12 +6080,12 @@ let isleFade = false;                       // the 300 ms fade out-counts as "al
 function enterIsle(from, at0, keepOn = true) {
   if (inIsle || isleFade) return;
   isleFade = true;
-  ensureIsle();
   isleReturn = from || { x: player.position.x, z: player.position.z, ry: player.rotation.y };
   $('#fade').classList.add('on');
   promptEl.hidden = true; actEl.hidden = true; near = null;
   sfx.portal();
   setTimeout(() => {
+    ensureIsle();                            // the 304 m island takes a beat to build: it happens behind the black fade
     inIsle = true;
     $('#camp').hidden = true;
     $('#map').hidden = true;                 // the meadow's map would be a lie out here
@@ -8204,6 +8207,7 @@ function tick() {
     if (c.bird) c.bird.visible = hourNow >= 5 && hourNow < 9;
   }
 
+  if (inIsle && isle) isle.cull(player.position.x, player.position.z, isle.scene.fog.far);
   renderer.render(inIsle ? isle.scene : inCave ? caveScene : scene, camera);
 }
 
@@ -8887,9 +8891,11 @@ if (DBG) window.__w = {
   isleGo: (x, z) => { enterIsle(); return new Promise((res) => setTimeout(() => {
     if (x !== undefined) { player.position.set(x, bridgeY, z); }
     res(__w.isleInfo());
-  }, 700)); },
+  }, 1500)); },
   isleBack: () => { leaveIsle(); },
-  isleInfo: () => (isle ? { in: inIsle, mode: isleMode, held: save.isle.held, edits: isle.editCount(), ...isle.stats() } : null),
+  isleInfo: () => (isle ? { in: inIsle, mode: isleMode, held: save.isle.held, edits: isle.editCount(), ...isle.stats(),
+    pads: isle.pads.map((p) => [Math.round(p.x), Math.round(p.z)]), hub: [+isle.hub.x.toFixed(1), +isle.hub.z.toFixed(1), +isle.hub.r.toFixed(1)],
+    fog: isle.scene.fog.far } : null),
   isleAt: (x, y, z) => isle.at(x, y, z),
   isleTop: (x, z) => isle.topOf(x, z),
   isleSet: (x, y, z, id) => { isle.set(x, y, z, id); persist(); return isle.topOf(x, z); },
@@ -8898,7 +8904,7 @@ if (DBG) window.__w = {
   near: () => (near ? near.kind : null),
   lit: () => ({ on: sparkLight.intensity > 0.02, i: +sparkLight.intensity.toFixed(2), x: Math.round(sparkLight.position.x), z: Math.round(sparkLight.position.z) }),
   spot: (i, j) => { const q = spot(i, j); return { x: Math.round(q.x), z: Math.round(q.z) }; },
-  dreams: () => ({ home: dreamsHome(), carry: dreamCarry(), placed: save.placed.slice(), open: doorOpen,
+  dreams: () => ({ home: dreamsHome(), carry: dreamCarry(), placed: save.placed.slice(), open: doorOpen, ringV: ringVis,
     ring: ringAt ? [+ringAt.x.toFixed(1), +ringAt.z.toFixed(1)] : null,
     sites: dreamSites.map((s) => ({ i: s.i, v: s.g.visible, need: s.need, x: +s.g.position.x.toFixed(1), z: +s.g.position.z.toFixed(1) })) }),
   dreamTo: (what = 'site', i = 0) => {
