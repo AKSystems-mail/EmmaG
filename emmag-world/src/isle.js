@@ -418,10 +418,17 @@ export function makeIsle(seed = 1, edits = {}) {
     // a pad is open when the wall of bushes across its mouth is gone. Every gate is a
     // place she has to be, so this is the island's progress: nothing else is saved.
     gates: () => pads.map((p) => {
-      if (gateCache[p.i] === undefined) gateCache[p.i] = (p.gate || []).every((k) => {
-        const [x, y, z] = k.split(',').map(Number); return at(x, y, z) !== B.bramble;
-      });
-      return { i: p.i, name: SECTION[p.i], x: p.x, z: p.z, open: gateCache[p.i] };
+      if (gateCache[p.i] === undefined) {
+        // how many bushes are still standing in that gate: the count is what a tap is
+        // working on, and what she reads at the mouth
+        let left = 0;
+        for (const k of (p.gate || [])) {
+          const [x, y, z] = k.split(',').map(Number);
+          if (at(x, y, z) === B.bramble) left++;
+        }
+        gateCache[p.i] = left;
+      }
+      return { i: p.i, name: SECTION[p.i], x: p.x, z: p.z, open: !gateCache[p.i], left: gateCache[p.i] };
     }),
     padR,
     edits, editCount: () => nEdits,

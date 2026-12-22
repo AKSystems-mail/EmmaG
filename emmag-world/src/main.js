@@ -4049,18 +4049,22 @@ function updateObjective() {
   const put = (html) => { if (el._h !== html) { el._h = html; el.innerHTML = html; } };   // called every frame: same words, no write
   if (inIsle) {
     if (sw) sw.hidden = true;
-    let best = null, bd = 1e9;
-    for (const p of isle.pads) {
-      const d = Math.hypot(p.x - player.position.x, p.z - player.position.z);
-      if (d < bd) { bd = d; best = p; }
-    }
     const inHub = Math.hypot(player.position.x - isle.hub.x, player.position.z - isle.hub.z) < isle.hub.r;
-    // seven plugged gates are the whole of the island's goal: one number she can watch go down
+    // seven plugged gates are the whole of the island's goal: one number she can watch go
+    // up, and the nearest one she can walk to — a 7-year-old needs the name and the metres
     const gates = isle.gates();
     const open = gates.filter((g) => g.open).length;
-    put(inHub
-      ? `The island he built <small>${open}/${gates.length} paths open</small>`
-      : `${isle.SECTION[best.i]} <small>${gates[best.i].open ? 'open · ' : ''}${Math.round(bd)} m</small>`);
+    let nb = null, nd = 1e9;
+    for (const g of gates) {
+      if (g.open) continue;
+      const d = Math.hypot(g.x - player.position.x, g.z - player.position.z);
+      if (d < nd) { nd = d; nb = g; }
+    }
+    put(!nb
+      ? 'Every path is open! <small>Go and look around</small>'
+      : inHub
+        ? `Clear the bushes <small>${open}/7 open · ${nb.name} ${Math.round(nd)} m</small>`
+        : `${nb.name} <small>${nb.left} ${nb.left === 1 ? 'bush' : 'bushes'} left · ${Math.round(nd)} m</small>`);
     return;
   }
   if (inCave) {
@@ -4355,11 +4359,12 @@ function updateNear() {
       const d = Math.hypot(p.x - player.position.x, p.z - player.position.z);
       if (d < gd) { gd = d; gp = p; }
     }
-    const shut = !!gp && !isle.gates()[gp.i].open;
+    const gg = gp ? isle.gates()[gp.i] : null;
+    const shut = !!gg && !gg.open;
     promptEl.hidden = !!save.isle.taught && !shut;
     actEl.hidden = false;
     if (!save.isle.taught) promptEl.textContent = 'Tap a block to clear it';
-    else if (shut) promptEl.textContent = 'Clear the bushes to open this path';
+    else if (shut) promptEl.textContent = `Clear ${gg.left} ${gg.left === 1 ? 'bush' : 'bushes'} to open the ${gg.name} path`;
     actEl.textContent = isleMode ? 'Place' : 'Break';
     near = { kind: 'isle' };
     return;
@@ -6147,8 +6152,16 @@ function enterIsle(from, at0, keepOn = true) {
     $('#fade').classList.remove('on');
     isleFade = false;
     toast('The island he built while he slept');
-    // the one thing she has to be told: the seven paths are behind bushes, and tapping clears them
-    if (fresh) setTimeout(() => { if (inIsle) toast('Seven paths hide under the bushes — clear them'); }, 2900);
+    // the one thing she has to be told: the seven paths are behind bushes, tapping clears
+    // them, and the top-left sign says which one is nearest and how far
+    if (fresh) setTimeout(() => {
+      if (!inIsle) return;
+      toast('Seven paths hide under the bushes — tap the bushes to clear them');
+      const nb = isle.gates().filter((g) => !g.open).sort((a, b) => Math.hypot(a.x - player.position.x, a.z - player.position.z) - Math.hypot(b.x - player.position.x, b.z - player.position.z))[0];
+      setTimeout(() => {
+        if (inIsle && nb) toast(`The sign at the top left says where to go: ${nb.name} — ${Math.round(Math.hypot(nb.x - player.position.x, nb.z - player.position.z))} m`);
+      }, 4400);
+    }, 2900);
     updateObjective();
   }, 300);
 }
@@ -6199,8 +6212,19 @@ function isleTap(cxp, cyp) {
     if (id === ISLE_B.crystal || id === ISLE_B.glow) { toast('Crystal and lantern hold the island up. They stay.'); return; }
     isle.set(hit.x, hit.y, hit.z, 0);
     if (id === ISLE_B.bramble) {             // the only countable progress on the island
-      const n = isle.gates().filter((g) => g.open).length;
-      if (n > (save.isle.open | 0)) { save.isle.open = n; toast(n >= 7 ? 'Every path is open!' : `A path is open · ${n}/7`); }
+      const gates = isle.gates();
+      const n = gates.filter((g) => g.open).length;
+      if (n > (save.isle.open | 0)) {
+        save.isle.open = n;
+        if (n >= 7) toast('Every path is open!');
+        else {
+          // name the path she just opened, then say where the next one is
+          const gs = gates.filter((g) => g.open).sort((a, b) => Math.hypot(a.x - hit.x, a.z - hit.z) - Math.hypot(b.x - hit.x, b.z - hit.z));
+          toast(`${gs[0].name} path is open! ${n}/7`);
+          const nx = gates.filter((g) => !g.open).sort((a, b) => Math.hypot(a.x - player.position.x, a.z - player.position.z) - Math.hypot(b.x - player.position.x, b.z - player.position.z))[0];
+          setTimeout(() => { if (inIsle) toast(`Next: the ${nx.name} path — ${Math.round(Math.hypot(nx.x - player.position.x, nx.z - player.position.z))} m`); }, 3800);
+        }
+      }
     }
     save.isle.held = id;                     // what she broke is what she can put back
     save.isle.taught = 1;
@@ -9029,6 +9053,7 @@ if (DBG) window.__w = {
   skyNow: () => { updateSky(); placeSky(); return true; },
   look: (y, p) => { camYaw = y; if (p !== undefined) camPitch = p; return [camYaw, camPitch]; },
   skyProj: () => { const f = (m) => { const v = m.position.clone().project(camera); return [+v.x.toFixed(2), +v.y.toFixed(2)]; }; return { sun: f(sunDisc), moon: f(moonDisc) }; },
+  proj: (x, y, z) => { const v = new THREE.Vector3(x, y, z).project(camera); return [Math.round((v.x + 1) / 2 * innerWidth), Math.round((1 - v.y) / 2 * innerHeight)]; },
   sky: () => {
     const v = (m) => (m.visible ? +(m.position.y / 140).toFixed(2) : null);
     return { h: +skyH.toFixed(2), alt: +skySun.toFixed(2), sunY: v(sunDisc), moonY: v(moonDisc), sunVis: sunDisc.visible, moonVis: moonDisc.visible, day: +dayLight.toFixed(2) };
@@ -9043,6 +9068,7 @@ if (DBG) window.__w = {
     pads: isle.pads.map((p) => [Math.round(p.x), Math.round(p.z)]), hub: [+isle.hub.x.toFixed(1), +isle.hub.z.toFixed(1), +isle.hub.r.toFixed(1)],
     fog: isle.scene.fog.far } : null),
   isleAt: (x, y, z) => isle.at(x, y, z),
+  isleGates: () => isle.gates().map((g) => [g.i, g.name, g.left]),
   isleTop: (x, z) => isle.topOf(x, z),
   isleSet: (x, y, z, id) => { isle.set(x, y, z, id); persist(); return isle.topOf(x, z); },
   isleTapAt: (x, z) => { const t = isle.ray(x, 30, z, 0, -1, 0, 40); return t; },
