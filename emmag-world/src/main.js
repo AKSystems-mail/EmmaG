@@ -2952,7 +2952,9 @@ function openTeleport() {
 }
 
 // ---------------------------------------------------------------- balloon ride
-const campName = (c) => save.names[`camp${c.i}`] || `Camp ${c.i + 1}`;
+// a camp at the foot of a finished work wears the work's name (Lighthouse, Treehouse…)
+const workCampLabel = (c) => { const id = save.camps[c.i] && save.camps[c.i].work; const d = id && WORK_DEFS.find((q) => q.id === id); return d && d.camp; };
+const campName = (c) => save.names[`camp${c.i}`] || workCampLabel(c) || `Camp ${c.i + 1}`;
 const basketAt = (c) => ({ x: c.x + 4.9, z: c.z + 3.6 });   // where makeCamp parks the balloon
 let riding = null;
 
@@ -4270,7 +4272,7 @@ function interact() {
   } else if (near.kind === 'exitboat') {
     leaveBoat();
   } else if (near.kind === 'camp') {
-    const c = near.c, cn = save.names[`camp${c.i}`] || 'Camp';
+    const c = near.c, cn = campName(c);
     const sub = (label, items) => ({ label, fn: () => openMenu(`${cn} · ${label}`, items) });
     const wk = flySite(c);
     openMenu(cn, [
@@ -4516,7 +4518,7 @@ function updateNear() {
     actEl.textContent = save.caves.includes(near.c.key) ? 'Look in' : 'Step in';
     if (!gateSeen.has('c' + near.c.key)) caveGate(near.c);   // the maths IS the gate
   } else if (near.kind === 'camp') {
-    promptEl.textContent = save.names[`camp${near.c.i}`] || 'Camp';
+    promptEl.textContent = campName(near.c);
     actEl.textContent = 'Sit';
   } else if (near.kind === 'giant') {
     // first sight of him: the door and the dreams in his own words, once
@@ -8523,22 +8525,22 @@ function buildChair(g) {
 const WORK_BUILD = { lighthouse: buildLighthouse, windmill: buildWindmill, bell: buildBellTower, clock: buildClock, tree: buildLookout, chair: buildChair };
 
 const WORK_DEFS = [
-  { id: 'lighthouse', name: 'The Old Lighthouse', top: 'lighthouse', dx: 0, see: [1],
+  { id: 'lighthouse', name: 'The Old Lighthouse', camp: 'Lighthouse', top: 'lighthouse', dx: 0, see: [1],
     recipe: [[['stone', 16]], [['stone', 10], ['wood', 10]], [['wood', 6], ['stone', 6], ['bloom', 6], ['spark', 3]]],
     done: 'The Old Lighthouse is lit. Its beam sweeps the valley every night.' },
-  { id: 'windmill', name: 'The Windmill', top: 'windmill', dx: 60,
+  { id: 'windmill', name: 'The Windmill', camp: 'Windmill', top: 'windmill', dx: 60,
     recipe: [[['wood', 16]], [['wood', 10], ['stone', 10]], [['wood', 6], ['stone', 6], ['bloom', 6], ['spark', 3]]],
     done: 'The Windmill turns. Its sails catch every breeze.' },
-  { id: 'belltower', name: 'The Bell Tower', top: 'bell', dx: -40, see: [1, 3],
+  { id: 'belltower', name: 'The Bell Tower', camp: 'Bell Tower', top: 'bell', dx: -40, see: [1, 3],
     recipe: [[['stone', 16]], [['stone', 10], ['wood', 10]], [['wood', 6], ['stone', 6], ['bloom', 6], ['spark', 3]]],
     done: 'The Bell Tower stands. The bell rings out across the valley.' },
-  { id: 'clocktower', name: 'The Clock Tower', top: 'clock', dx: 30,
+  { id: 'clocktower', name: 'The Clock Tower', camp: 'Clock Tower', top: 'clock', dx: 30,
     recipe: [[['stone', 16]], [['stone', 10], ['wood', 10]], [['wood', 6], ['stone', 6], ['bloom', 6], ['spark', 3]]],
     done: 'The Clock Tower keeps the real time — look up: it matches her sun.' },
-  { id: 'lookout', name: 'The Lookout Tree', top: 'tree', dx: -50, see: [3, 5],
+  { id: 'lookout', name: 'The Lookout Tree', camp: 'Treehouse', top: 'tree', dx: -50, see: [3, 5],
     recipe: [[['wood', 16]], [['wood', 10], ['bloom', 10]], [['wood', 6], ['stone', 6], ['bloom', 6], ['spark', 3]]],
     done: 'The Lookout Tree is finished. From the room at the top, you can see everything.' },
-  { id: 'chair', name: "The Giant's Chair", top: 'chair', dx: 0, see: [4],
+  { id: 'chair', name: "The Giant's Chair", camp: 'Giant Chair', top: 'chair', dx: 0, see: [4],
     recipe: [[['stone', 16]], [['stone', 10], ['wood', 10]], [['wood', 6], ['stone', 6], ['bloom', 6], ['spark', 3]]],
     done: "The Giant's Chair is finished. He would have plenty of room." },
 ];
