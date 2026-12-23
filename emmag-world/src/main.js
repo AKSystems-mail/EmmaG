@@ -1467,17 +1467,24 @@ function burst(pos, hex, n = 14, power = 3, up = 1.5) {
 const input = { x: 0, y: 0 };
 let camYaw = 0, camPitch = 0.52, introT = -1;
 let lookW = null, lookT = 0;          // Look at a finished work: the camera flies up to its top for a moment
-let glassW = null, glassG = 0;        // from a platform, the glass turns her eye on the next finished work
+let glassOn = null, glassG = 0;       // the looking glass: her eye pinned at the platform, aimed at the next finished work
+const GLASS_FOV = [8, 36];            // zoom range for the lens
 let fogHold = null;                   // the fog pair to put back when the glass lowers
 let asCat = false;   // "Play as Fluffy": the cat is the player, Emma waits at camp
 let lab = null;      // the puzzle hall, fork-only; built at boot once the land exists
 const giAim = new THREE.Vector3();   // scratch: the giant's chest, for the camera aim
-const glassT = new THREE.Vector3(), glassM = new THREE.Matrix4(), glassQ = new THREE.Quaternion();
+const glassT = new THREE.Vector3();
 let camDist = 9.6;
 const CAM_MIN = 4, CAM_MAX = 18;
-addEventListener('wheel', (e) => { camDist = clamp(camDist + e.deltaY * 0.012, CAM_MIN, CAM_MAX); }, { passive: true });
+addEventListener('wheel', (e) => {
+  if (glassOn) glassOn.fov = clamp(glassOn.fov * (1 + e.deltaY * 0.0012), GLASS_FOV[0], GLASS_FOV[1]);
+  else camDist = clamp(camDist + e.deltaY * 0.012, CAM_MIN, CAM_MAX);
+}, { passive: true });
 const keys = new Set();
-addEventListener('keydown', (e) => keys.add(e.key.toLowerCase()));
+addEventListener('keydown', (e) => {
+  if (glassOn) { if (e.key === 'Escape') exitGlass(); return; }
+  keys.add(e.key.toLowerCase());
+});
 addEventListener('keyup', (e) => keys.delete(e.key.toLowerCase()));
 
 let drag = null;
@@ -1494,7 +1501,7 @@ addEventListener('pointerdown', (e) => {
     drag = { mode: 'pinch', d: spread() };
     return;
   }
-  if (e.clientX < innerWidth * 0.4) {
+  if (!glassOn && e.clientX < innerWidth * 0.4) {
     drag = { mode: 'stick', id: e.pointerId, ox: e.clientX, oy: e.clientY };
     stickEl.style.display = 'block';
     stickEl.style.left = `${e.clientX - 59}px`;
@@ -1510,7 +1517,10 @@ addEventListener('pointermove', (e) => {
   if (drag?.mode === 'pinch') {
     if (pts.size < 2) return;
     const d = spread();
-    if (d > 20 && drag.d > 20) camDist = clamp(camDist * (drag.d / d), CAM_MIN, CAM_MAX);
+    if (d > 20 && drag.d > 20) {
+      if (glassOn) glassOn.fov = clamp(glassOn.fov * (d / drag.d), GLASS_FOV[0], GLASS_FOV[1]);
+      else camDist = clamp(camDist * (drag.d / d), CAM_MIN, CAM_MAX);
+    }
     drag.d = d;
     return;
   }
@@ -1525,10 +1535,16 @@ addEventListener('pointermove', (e) => {
   } else {
     const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
     if (tap && tap.id === e.pointerId) tap.moved += Math.abs(dx) + Math.abs(dy);
-    camYaw -= dx * 0.006;
-    camPitch = clamp(camPitch + dy * 0.004, 0.16, 1.05);
-    introT = -1;
-    lookT = 0;
+    if (glassOn) {
+      // a drag sweeps the sight: one screen height is the whole lens
+      const s = glassOn.fov * Math.PI / 180 / innerHeight;
+      glassOn.yaw -= dx * s; glassOn.pitch -= dy * s;
+    } else {
+      camYaw -= dx * 0.006;
+      camPitch = clamp(camPitch + dy * 0.004, 0.16, 1.05);
+      introT = -1;
+      lookT = 0;
+    }
     drag.x = e.clientX; drag.y = e.clientY;
   }
 });
@@ -3286,6 +3302,10 @@ const GIANT_GREEN = 0x9fe6b8;
 function giantSkin() {
   for (const mm of giant.stone) { mm.color.set(GIANT_GREEN); mm.emissive.set(GIANT_GREEN); mm.emissiveIntensity = 0.10; }
 }
+// the 3.8 MB scan is fetched and parsed at boot: the giant is then built out of it the
+// moment she comes near him, instead of downloading mid-flight and stalling the plane
+const giantGLB = new GLTFLoader().loadAsync('/models/giant_lotus.glb').catch(() => null);
+
 function ensureGiant() {
   if (giant) return;
   const s = giantAt();                             // his own cleared spot
@@ -3294,7 +3314,8 @@ function ensureGiant() {
   scene.add(g);
   // the real thing: 4.9k tris scanned stone giant, mossy base, eyes shut till he wakes
   giant = { g, x: s.x, z: s.z, n: save.giantN || 0, awake: !!save.giant, stone: [] };
-  new GLTFLoader().load('/models/giant_lotus.glb', (m) => {
+  giantGLB.then((m) => {
+    if (!m || !giant) return;
     m.scene.traverse((o) => {
       if (!o.isMesh) return;
       o.castShadow = true; o.frustumCulled = false;
@@ -3306,7 +3327,7 @@ function ensureGiant() {
     m.scene.scale.setScalar(1.3);   // 7 m scan -> 9.1 m; the group keeps its breathing
     g.add(m.scene);
     giantSkin();
-  }, undefined, () => {});
+  });
 }
 
 function giantTick(dt, t) {
@@ -4234,6 +4255,7 @@ function caveGate(c) {
 }
 
 function interact() {
+  if (glassOn) { exitGlass(); return; }
   if (!near) return;
   if (near.kind === 'lab') { lab.open(near.st); return; }
   if (near.kind === 'node') {
@@ -4308,8 +4330,15 @@ function interact() {
       // Look: the works do their thing for her — the light sweeps, the bell rings
       if (w.fx.beam) w.fx.flash = 6;
       if (w.fx.ring !== undefined) w.fx.ring = 1;
-      lookW = w; lookT = 5.5; glassW = glassAim(w);
-      toast(glassW ? `Through the glass: ${glassW.def.name}` : w.def.done, 4200); sfx.chime(); return;
+      lookW = w; lookT = 5.5;
+      toast(w.def.done, 4200); sfx.chime();
+      // with a glass to look through she picks: the top of the work, or down the road at the next one
+      const gt = glassAim(w);
+      if (gt) openMenu(w.def.name, [
+        { label: 'See the top', fn: () => { lookW = w; lookT = 5.5; } },
+        { label: `Looking glass: ${gt.def.name}`, fn: () => startGlass(gt) },
+      ]);
+      return;
     }
     if (!workUnlocked(w)) { toast(`Finish ${WORKS[w.i - 1].def.name} first — the road goes on from there.`); sfx.blip(330, 0.2, 'sine', 0.14); return; }
     const nd = workNeed(w);
@@ -4346,6 +4375,12 @@ function interact() {
 }
 
 function updateNear() {
+  if (glassOn) {
+    near = null;
+    promptEl.hidden = false; promptEl.textContent = glassOn.dst.def.name;
+    actEl.hidden = false; actEl.textContent = 'Done';
+    return;
+  }
   if (lab && lab.cur) { near = null; promptEl.hidden = true; actEl.hidden = true; return; }
   if (inIsle) {
     const dr = isle.door;
@@ -7999,7 +8034,7 @@ function tick() {
   // Look at a finished work: rise to its top, the way the giant's head is lifted into view
   if (lookW) {
     lookT -= dt;
-    if (lookT <= 0) { lookW = glassW = null; }
+    if (lookT <= 0) lookW = null;
     else lookAt.lerp(giAim.set(lookW.x, (lookW.topY || 45) * 0.78, lookW.z), Math.min(1, (5.5 - lookT) * 3, lookT * 2) * 0.92);
   }
   // the Look shot sits back a little and low, so the whole top of the work fits the frame
@@ -8030,13 +8065,21 @@ function tick() {
   camera.position.lerp(lookAt.clone().addScaledVector(off, camNear), 1 - Math.pow(0.0015, dt));
   camera.lookAt(lookAt);
   // the looking glass: her eye leaves the platform for the work down the road, and the lens narrows the view
-  glassG = lookW && glassW ? Math.min(1, (5.5 - lookT) * 2.4, Math.max(0, lookT - 0.7) * 1.8) : 0;
-  if (glassG > 0) {
-    glassM.lookAt(camera.position, glassT.set(glassW.x, (glassW.topY || 45) * 0.7, glassW.z), UPV);
-    camera.quaternion.slerp(glassQ.setFromRotationMatrix(glassM), glassG);
+  if (glassOn) {
+    // the clear lens is a pixel circle of radius 35vmin; L is that radius as an angle.
+    // she may swing the sight until the work is a sliver out of the lens and no further
+    const L = Math.atan(Math.tan(glassOn.fov * Math.PI / 360) * 0.7 * Math.min(innerWidth, innerHeight) / innerHeight);
+    const limY = Math.max(0.12 * L, L - 0.7 * glassOn.halfW), limP = Math.max(0.12 * L, L - 0.7 * glassOn.halfV);
+    glassOn.yaw = clamp(glassOn.yaw, -limY, limY);
+    glassOn.pitch = clamp(glassOn.pitch, -limP, limP);
+    const gy = glassOn.baseYaw + glassOn.yaw, gp = glassOn.basePitch + glassOn.pitch;
+    camera.position.copy(glassOn.eye);
+    camera.lookAt(glassT.set(glassOn.eye.x + Math.sin(gy) * Math.cos(gp), glassOn.eye.y + Math.sin(gp), glassOn.eye.z + Math.cos(gy) * Math.cos(gp)));
   }
+  glassG += ((glassOn ? 1 : 0) - glassG) * Math.min(1, dt * 6);
   if (glassEl) glassEl.classList.toggle('on', glassG > 0.15);
-  if (camera.fov !== 58 - 42 * glassG) { camera.fov = 58 - 42 * glassG; camera.updateProjectionMatrix(); }
+  const fovT = 58 + ((glassOn ? glassOn.fov : 16) - 58) * glassG;
+  if (Math.abs(camera.fov - fovT) > 0.01) { camera.fov = fovT; camera.updateProjectionMatrix(); }
   if (flying) {
     // chase camera behind the plane; the angled arrow shows where the
     // destination lies on screen -- amber past 60 deg off the line, red past 90
@@ -8556,13 +8599,34 @@ function glassAim(w) {
   // one candidate (the chair -> the treehouse): no facing test, that only ever hid the
   // option from a kid standing at the site with her back to it
   if (live.length === 1) return live[0];
-  let best = null, bd = 0.25;
+  let best = live[0], bd = -2;
   for (const t of live) {
     const dx = t.x - w.x, dz = t.z - w.z, d = Math.hypot(dx, dz) || 1;
     const dot = (fx * dx + fz * dz) / d;
     if (dot > bd) { bd = dot; best = t; }
   }
   return best;
+}
+// the glass itself: her eye is pinned where she stands, the lens narrows, and the sight
+// starts on the whole work; it stays up until she says Done (no timer)
+function startGlass(t) {
+  lookW = null; lookT = 0;
+  const px = player.position.x, pz = player.position.z, ey = player.position.y + 1.55;
+  const dx = t.x - px, dz = t.z - pz, horiz = Math.hypot(dx, dz) || 1;
+  const lo = Math.atan2(-ey, horiz), hi = Math.atan2((t.topY || 45) - ey, horiz);
+  glassOn = {
+    dst: t, eye: new THREE.Vector3(px, ey, pz),
+    baseYaw: Math.atan2(dx, dz), basePitch: (lo + hi) / 2,
+    yaw: 0, pitch: 0, fov: 16,
+    halfW: Math.atan2(t.solid ? t.solid.r : 8, horiz), halfV: Math.max(0.02, (hi - lo) / 2),
+  };
+  player.visible = false;
+  toast(`Through the glass: ${t.def.name}`, 4200);
+}
+function exitGlass() {
+  if (!glassOn) return;
+  glassOn = null;
+  player.visible = true;
 }
 const WORK_GAP = 350;
 const WORK_SOLID = [2.2, 5.5, 6.5, 7.5];
@@ -9446,7 +9510,7 @@ if (DBG) window.__w = {
   flyAt: (x, z, y) => { if (!flying) return null; flying.x = x; flying.z = z; if (y != null) flying.y = y; return [flying.x, flying.y, flying.z]; },
   flyGiant: () => { const a = WORKS.find((w) => w.def.id === 'chair'); if (!a) return false; startFlight(a, giantSpot()); return !!flying; },
   flySite: (i) => !!(camps[i] && flySite(camps[i])),
-  glass: () => ({ at: lookW && lookW.def.id, see: glassW && glassW.def.id, t: +lookT.toFixed(2), g: +glassG.toFixed(2), fov: +camera.fov.toFixed(1), fog: +scene.fog.far.toFixed(0), lens: glassEl.classList.contains('on') }),
+  glass: () => ({ at: lookW && lookW.def.id, see: glassOn && glassOn.dst.def.id, t: +lookT.toFixed(2), g: +glassG.toFixed(2), fov: +camera.fov.toFixed(1), fog: +scene.fog.far.toFixed(0), lens: glassEl.classList.contains('on'), yaw: glassOn ? +glassOn.yaw.toFixed(3) : 0, pitch: glassOn ? +glassOn.pitch.toFixed(3) : 0 }),
   workSet: (i, st) => { const w = WORKS[i]; w.stage = Math.max(0, Math.min(3, st)); save.works[i] = w.stage; applyWork(w); persist(); return w.stage; },
   workFill: () => { for (const r of Object.keys(save.res)) save.res[r] = Math.max(save.res[r], 60); hud(); persist(); return save.res; },
   workTap: () => { interact(); return !!gate; },
