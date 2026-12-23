@@ -173,6 +173,14 @@ export class Sound {
   unlock() { [0, 4, 7, 12].forEach((s, i) => setTimeout(() => this.blip(hz(s + 12), 0.4, 'triangle', 0.18), i * 90)); }
   restore() { [0, 7, 12, 16].forEach((s) => this.blip(hz(s), 1.6, 'sine', 0.1)); }
   chime() { [12, 16, 19].forEach((s, i) => setTimeout(() => this.blip(hz(s), 1.2, 'sine', 0.09), i * 140)); }
+  // a tower bell toll: one strike with inharmonic partials, the hum outlasting the strike
+  bell() {
+    if (!this.ctx || this.muted) return;
+    const at = this.t + 0.01, f = 286;
+    [[1, 0.16, 3.2], [2.4, 0.09, 1.8], [3.0, 0.06, 1.2], [4.2, 0.04, 0.8], [5.4, 0.03, 0.5]]
+      .forEach(([r, v, d]) => this.tone(f * r, at, d, v, 'sine', 2600));
+    this.tone(f * 0.5, at, 3.0, 0.09, 'sine', 900);
+  }
   oops() { this.blip(hz(-5), 0.3, 'sine', 0.12); }
   // the way through: a soft whoosh and three rising notes going in, falling coming back
   portal(back = false) {

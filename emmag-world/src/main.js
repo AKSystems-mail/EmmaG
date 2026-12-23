@@ -1473,6 +1473,7 @@ function burst(pos, hex, n = 14, power = 3, up = 1.5) {
 const input = { x: 0, y: 0 };
 let camYaw = 0, camPitch = 0.52, introT = -1;
 let lookW = null, lookT = 0;          // Look at a finished work: the camera flies up to its top for a moment
+let bellCut = null;                   // the cut to the belfry: five tolls, the birds up, then back to her
 let glassOn = null, glassG = 0;       // the looking glass: her eye pinned at the platform, aimed at the next finished work
 let flyG = 0;                         // eased 0..1 while the paper plane is up: same far view, shorter fog
 let fogBase = [60, 135];              // the fog pair updateSky last set, before any far view is layered on
@@ -3035,6 +3036,76 @@ function rideTick(dt) {
   }
 }
 
+// Ring the bell: a cut to the belfry, five tolls, a flock up off the roof, then the
+// camera drops back to her (the normal camera lerps home on its own -- no fade)
+function ringBell(w) {
+  bellCut = { w, t: 0, n: 0 };
+  lookW = null; lookT = 0;
+  promptEl.hidden = true; actEl.hidden = true;
+}
+
+// the shot: inside the belfry on the diagonal, the arches either side of the bell as it
+// swings; fov 70 fits the crown and shoulders and the sky writes the silhouette
+let bellShot = { d: 6, a: 0.7, y: -1, l: -2.6, push: 1.2, fov: 70 };
+const _bellV = new THREE.Vector3();
+const bellFlocks = [];
+function bellBirds(w) {
+  w.fx.bell.getWorldPosition(_bellV);
+  const g = new THREE.Group();
+  const bodyGeo = new THREE.SphereGeometry(0.22, 6, 5), wingGeo = new THREE.PlaneGeometry(0.8, 0.3);
+  wingGeo.rotateX(-Math.PI / 2); wingGeo.translate(0.4, 0, 0);    // flat wings, hinged at the body
+  const bm = mat({ color: 0x2c303c }), wm = mat({ color: 0x353a48, side: THREE.DoubleSide });
+  const bs = [];
+  for (let i = 0; i < 8; i++) {
+    const b = new THREE.Group();
+    const m = new THREE.Mesh(bodyGeo, bm); m.scale.set(0.75, 0.75, 1.5);
+    const wl = new THREE.Mesh(wingGeo, wm), wr = new THREE.Mesh(wingGeo, wm);
+    wl.scale.x = -1; wl.rotation.z = -0.15; wr.rotation.z = 0.15;
+    b.add(m, wl, wr);
+    // off the crown (the bell is six metres across: anything lower and they start inside it)
+    const a = (i / 8) * Math.PI * 2 + Math.random() * 0.5, el = Math.random() * 0.12;
+    const r = 1.4 + Math.random() * 0.8;
+    b.position.copy(_bellV).add(new THREE.Vector3(Math.cos(a) * r, -0.75 + Math.random() * 0.55, Math.sin(a) * r));
+    b.userData.v = new THREE.Vector3(Math.cos(a) * Math.cos(el), Math.sin(el), Math.sin(a) * Math.cos(el)).multiplyScalar(3.2 + Math.random() * 1.6);
+    b.userData.wl = wl; b.userData.wr = wr; b.userData.t = 0;
+    g.add(b); bs.push(b);
+  }
+  scene.add(g);
+  bellFlocks.push({ g, bs });     // ponytail: the eight tiny meshes are left to the GC, no dispose
+}
+
+function bellTick(dt) {
+  const c = bellCut;
+  c.t += dt;
+  // one toll a second: the swing is re-driven each time and the sound rings out past it
+  while (c.n < 5 && c.t >= c.n * 1.05) {
+    c.w.fx.ring = 1; sfx.bell();
+    if (!c.n) bellBirds(c.w);
+    c.n++;
+  }
+  c.w.fx.bell.getWorldPosition(_bellV);
+  // from a corner of the belfry so the columns frame the bell, easing in as it rings
+  const d = bellShot.d - Math.min(1, c.t / 6) * bellShot.push;
+  camera.position.set(_bellV.x + Math.sin(bellShot.a) * d, _bellV.y + bellShot.y + c.t * 0.4, _bellV.z + Math.cos(bellShot.a) * d);
+  camera.lookAt(_bellV.x, _bellV.y + bellShot.l, _bellV.z);
+  if (c.n >= 5 && c.t > 6.6) bellCut = null;
+}
+
+function bellBirdsTick(dt) {
+  for (let i = bellFlocks.length - 1; i >= 0; i--) {
+    const f = bellFlocks[i];
+    for (const b of f.bs) {
+      const u = b.userData;
+      u.t += dt;
+      b.position.addScaledVector(u.v, dt * Math.min(1, u.t / 1.5));   // flutter up off the crown, then away
+      const fl = Math.sin(u.t * 22);
+      u.wl.rotation.z = -0.15 - fl * 0.75; u.wr.rotation.z = 0.15 + fl * 0.75;
+      b.rotation.y = Math.atan2(u.v.x, u.v.z);
+    }
+    if (f.bs[0].userData.t > 5) { scene.remove(f.g); bellFlocks.splice(i, 1); }
+  }
+}
+
 // ---------------------------------------------------------------- paper plane
 // Unlocks with the second finished structure: a "Fly" entry turns up in the camp
 // menu at the foot of each finished one. Same stick as walking -- left/right
@@ -4341,8 +4412,10 @@ function interact() {
       toast(w.def.done, 4200); sfx.chime();
       // with a glass to look through she picks: the top of the work, or down the road at the next one
       const gts = glassAims(w);
-      if (gts.length) openMenu(w.def.name, [
+      const ring = w.def.id === 'belltower' ? [{ label: 'Ring the bell', fn: () => ringBell(w) }] : [];
+      if (gts.length || ring.length) openMenu(w.def.name, [
         { label: 'See the top', fn: () => { lookW = w; lookT = 5.5; } },
+        ...ring,
         ...gts.map((t) => ({ label: `Looking glass: ${t.def.name}`, fn: () => startGlass(w, t) })),
       ]);
       return;
@@ -4415,7 +4488,7 @@ function updateNear() {
     near = { kind: 'isle' };
     return;
   }
-  if (flying) { promptEl.hidden = true; actEl.hidden = true; near = null; return; }
+  if (flying || bellCut) { promptEl.hidden = true; actEl.hidden = true; near = null; return; }
   let best = null, bd = 3.1;
   const px = player.position.x, pz = player.position.z;
   if (giant && Math.hypot(giant.x - px, giant.z - pz) < 6.5) {
@@ -8091,7 +8164,7 @@ function tick() {
   glassG += ((glassOn ? 1 : 0) - glassG) * Math.min(1, dt * 6);
   flyG += ((flying ? 1 : 0) - flyG) * Math.min(1, dt * 3);
   if (glassEl) glassEl.classList.toggle('on', glassG > 0.15);
-  const fovT = 58 + ((glassOn ? glassOn.fov : 16) - 58) * glassG;
+  const fovT = 58 + ((glassOn ? glassOn.fov : 16) - 58) * glassG + (bellCut ? bellShot.fov - 58 : 0);
   // the lens looks 350 m and the ground reaches out to its fog at 820: the far plane has
   // to follow, or the sheet is clipped with sky showing behind it
   const farT = 500 + 520 * glassG;
@@ -8114,6 +8187,9 @@ function tick() {
     arrow.style.transform = `translate(-50%,-50%) rotate(${ang.toFixed(0)}deg)`;
     arrow.style.color = f.off > FLY_RED ? '#ff5a4a' : f.off > FLY_YELLOW ? '#ffd24a' : '#ffffff';
   }
+
+  if (bellCut) bellTick(dt);
+  if (bellFlocks.length) bellBirdsTick(dt);
 
   // soft contact shadows keep both of them on the ground
   const gyP = Math.max(groundAt(player.position.x, player.position.z, player.position.y), bridgeY, player.position.y - 0.4);
@@ -9539,6 +9615,8 @@ if (DBG) window.__w = {
   flyAt: (x, z, y) => { if (!flying) return null; flying.x = x; flying.z = z; if (y != null) flying.y = y; return [flying.x, flying.y, flying.z]; },
   flyGiant: () => { const a = WORKS.find((w) => w.def.id === 'chair'); if (!a) return false; startFlight(a, giantSpot()); return !!flying; },
   flySite: (i) => !!(camps[i] && flySite(camps[i])),
+  bell: () => bellCut ? { t: +bellCut.t.toFixed(2), n: bellCut.n, birds: bellFlocks.length } : null,
+  ringBell: () => ringBell(WORKS[2]),
   glass: () => ({ at: lookW && lookW.def.id, see: glassOn && glassOn.dst.def.id, t: +lookT.toFixed(2), g: +glassG.toFixed(2), fov: +camera.fov.toFixed(1), fog: +scene.fog.far.toFixed(0), lens: glassEl.classList.contains('on'), yaw: glassOn ? +glassOn.yaw.toFixed(3) : 0, pitch: glassOn ? +glassOn.pitch.toFixed(3) : 0 }),
   workSet: (i, st) => { const w = WORKS[i]; w.stage = Math.max(0, Math.min(3, st)); save.works[i] = w.stage; applyWork(w); persist(); return w.stage; },
   workFill: () => { for (const r of Object.keys(save.res)) save.res[r] = Math.max(save.res[r], 60); hud(); persist(); return save.res; },
