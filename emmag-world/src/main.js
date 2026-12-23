@@ -3351,12 +3351,12 @@ const PORTAL_TEST = /[?&](portal|debug)\b/.test(location.search);
 // in winter the way through does not exist at all: no light, no prompt, nothing to refuse.
 // it is not a lock she can rattle, it is simply not there yet.
 // ?season=spring is already a preview flag, and ?debug/?portal are the test paths.
-// winter hides the door the first time and never again: once she has been through, it is hers
-const PORTAL_EVER = !!save.isle.ever;
-// ?season=winter wins over the test flag, so the winter build can actually be tested
-const PORTAL_SEASON = PORTAL_EVER || (new URLSearchParams(location.search).has('season')
+// ?season=winter wins over the test flag, so the winter build can actually be tested.
+// Winter hides the whole thing (ring, relics, the giant's dream line) every winter, even on a
+// save that has been through before: once she is in spring the door is simply there anyway.
+const PORTAL_SEASON = new URLSearchParams(location.search).has('season')
   ? SEASON !== 'winter'
-  : SEASON !== 'winter' || PORTAL_TEST);
+  : SEASON !== 'winter' || PORTAL_TEST;
 
 // Real relic models, made in relics/*.py. Two materials each — the dream colour
 // and a gold detail — so they cannot be merged into one geometry like the world
@@ -3604,6 +3604,7 @@ function showPlaced(i) {
 }
 
 function dreamNextIdx() {
+  if (!PORTAL_SEASON) return -1;   // winter: no relic is on the ground at all
   // nothing to collect until he is awake: his questions are the way in
   if (!giant || !giant.awake) return -1;
   // and nothing new turns up while she is carrying one: the chain moves when she
@@ -3725,7 +3726,7 @@ function dreamNext() {
 }
 
 function giantAsk() {
-  if (giant.awake) { toast('“Seven dreams, little one. My circle takes them.”'); return; }
+  if (giant.awake) { toast(PORTAL_SEASON ? '“Seven dreams, little one. My circle takes them.”' : 'He hums, looking at the sky. 🌤️'); return; }
   const p = makeProblem(Math.min(MAX_LEVEL, 1 + giant.n), {}, Math.random);
   gate = { lm: null, p, misses: 0, giant: true };
   $('#gh').textContent = `The giant stirs — ${giant.n + 1} of 3`;
@@ -8550,10 +8551,13 @@ const WORK_DEFS = [
 function glassAim(w) {
   if (!w.def.see) return null;
   const fx = Math.sin(player.rotation.y), fz = Math.cos(player.rotation.y);
+  // only complete builds are on the list at all
+  const live = w.def.see.map((j) => WORKS[j]).filter((t) => t && t.stage >= 3);
+  // one candidate (the chair -> the treehouse): no facing test, that only ever hid the
+  // option from a kid standing at the site with her back to it
+  if (live.length === 1) return live[0];
   let best = null, bd = 0.25;
-  for (const j of w.def.see) {
-    const t = WORKS[j];
-    if (!t || t.stage < 3) continue;                    // only complete builds
+  for (const t of live) {
     const dx = t.x - w.x, dz = t.z - w.z, d = Math.hypot(dx, dz) || 1;
     const dot = (fx * dx + fz * dz) / d;
     if (dot > bd) { bd = dot; best = t; }
