@@ -1189,17 +1189,18 @@ function rebuild() {
   }
 }
 
-function refreshChunks(px, pz, force = false) {
-  const cx = Math.floor(px / CH), cz = Math.floor(pz / CH);
+function refreshChunks(px, pz, force = false, tx, tz) {
+  const cs = [[Math.floor(px / CH), Math.floor(pz / CH)]];
+  if (tx !== undefined) cs.push([Math.floor(tx / CH), Math.floor(tz / CH)]);
   let changed = force;
-  for (let dz = -VIEW; dz <= VIEW; dz++) {
+  for (const [cx, cz] of cs) for (let dz = -VIEW; dz <= VIEW; dz++) {
     for (let dx = -VIEW; dx <= VIEW; dx++) {
       const k = `${cx + dx},${cz + dz}`;
       if (!chunks.has(k)) { chunks.set(k, genChunk(cx + dx, cz + dz)); changed = true; }
     }
   }
   for (const [k, c] of chunks) {
-    if (Math.abs(c.cx - cx) > VIEW + 1 || Math.abs(c.cz - cz) > VIEW + 1) { chunks.delete(k); changed = true; }
+    if (!cs.some(([cx, cz]) => Math.abs(c.cx - cx) <= VIEW + 1 && Math.abs(c.cz - cz) <= VIEW + 1)) { chunks.delete(k); changed = true; }
   }
   if (changed) rebuild();
 }
@@ -4333,10 +4334,10 @@ function interact() {
       lookW = w; lookT = 5.5;
       toast(w.def.done, 4200); sfx.chime();
       // with a glass to look through she picks: the top of the work, or down the road at the next one
-      const gt = glassAim(w);
-      if (gt) openMenu(w.def.name, [
+      const gts = glassAims(w);
+      if (gts.length) openMenu(w.def.name, [
         { label: 'See the top', fn: () => { lookW = w; lookT = 5.5; } },
-        { label: `Looking glass: ${gt.def.name}`, fn: () => startGlass(w, gt) },
+        ...gts.map((t) => ({ label: `Looking glass: ${t.def.name}`, fn: () => startGlass(w, t) })),
       ]);
       return;
     }
@@ -6866,7 +6867,10 @@ let giftMesh = null;
 function maybeGift() {
   const today = new Date().toDateString();
   if (save.giftDay === today || !save.camps.length || giftMesh) return;
-  const c = save.camps[save.camps.length - 1];
+  // her own camp, never a site camp: a gift by a work sits inside its collision ring and
+  // she can never reach it (and packCamp only clears a gift that is by the packed camp)
+  const c = [...save.camps].reverse().find((k) => !k.work);
+  if (!c) return;
   const g = new THREE.Group();
   const box = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.45, 0.55), mat({ color: 0xf2a0c8 }));
   const rib = new THREE.Mesh(new THREE.BoxGeometry(0.58, 0.47, 0.12), mat({ color: 0xffd75e }));
@@ -8080,7 +8084,14 @@ function tick() {
   glassG += ((glassOn ? 1 : 0) - glassG) * Math.min(1, dt * 6);
   if (glassEl) glassEl.classList.toggle('on', glassG > 0.15);
   const fovT = 58 + ((glassOn ? glassOn.fov : 16) - 58) * glassG;
-  if (Math.abs(camera.fov - fovT) > 0.01) { camera.fov = fovT; camera.updateProjectionMatrix(); }
+  // the sky dome is a 260 m ball that writes colour over anything farther, and the lens
+  // looks 350 m: while it is up the dome grows (just inside the far plane) so the
+  // ground under the far work is not painted over
+  const farT = 500 + 520 * glassG;
+  skyDome.scale.setScalar(1 + 2.5 * glassG);
+  if (Math.abs(camera.fov - fovT) > 0.01 || Math.abs(camera.far - farT) > 1) {
+    camera.fov = fovT; camera.far = farT; camera.updateProjectionMatrix();
+  }
   if (flying) {
     // chase camera behind the plane; the angled arrow shows where the
     // destination lies on screen -- amber past 60 deg off the line, red past 90
@@ -8103,7 +8114,11 @@ function tick() {
   pShadow.position.set(player.position.x, gyP + 0.02, player.position.z);
   fShadow.position.set(fluffy.position.x, groundAt(fluffy.position.x, fluffy.position.z, fluffy.position.y) + 0.02, fluffy.position.z);
 
-  ground.position.set(player.position.x, 0, player.position.z);
+  // the ground sheet only reaches 160 m from its centre and the next work is 350 m off,
+  // so while the glass is up it grows to cover the view all the way out there (the
+  // pattern is world-space, so stretching it costs nothing)
+  ground.position.set(glassOn ? glassOn.eye.x : player.position.x, 0, glassOn ? glassOn.eye.z : player.position.z);
+  ground.scale.setScalar(glassOn ? 6 : 1);
   for (const c of clouds) {
     c.position.x += dt * 1.1;
     if (c.position.x - player.position.x > 190) c.position.x -= 380;
@@ -8155,7 +8170,7 @@ function tick() {
   if (inCave && caveRoom) caveTick(dt, t);
   rippleTick(dt);   // cave rings and pond rings expire even when nothing is fishing
 
-  if ((rebuildAcc += dt) > 0.4) { rebuildAcc = 0; if (!inCave && !inIsle) { refreshChunks(player.position.x, player.position.z); Scatter(); } }
+  if ((rebuildAcc += dt) > 0.4) { rebuildAcc = 0; if (!inCave && !inIsle) { refreshChunks(player.position.x, player.position.z, false, glassOn ? glassOn.dst.x : undefined, glassOn ? glassOn.dst.z : undefined); Scatter(); } }
   if (!inCave && !inIsle) paveTrails(player.position.x, player.position.z);
   if ((skyAcc += dt) > 5) { skyAcc = 0; updateSky(); }
   placeSky();
@@ -8592,21 +8607,18 @@ const WORK_DEFS = [
 ];
 // a site with `see` has a platform to stand on: the glass shows the finished work
 // it lists that she is facing. sites without it only get the plain Look.
-function glassAim(w) {
-  if (!w.def.see) return null;
+function glassAims(w) {
+  if (!w.def.see) return [];
   const fx = Math.sin(player.rotation.y), fz = Math.cos(player.rotation.y);
-  // only complete builds are on the list at all
-  const live = w.def.see.map((j) => WORKS[j]).filter((t) => t && t.stage >= 3);
-  // one candidate (the chair -> the treehouse): no facing test, that only ever hid the
-  // option from a kid standing at the site with her back to it
-  if (live.length === 1) return live[0];
-  let best = live[0], bd = -2;
-  for (const t of live) {
-    const dx = t.x - w.x, dz = t.z - w.z, d = Math.hypot(dx, dz) || 1;
-    const dot = (fx * dx + fz * dz) / d;
-    if (dot > bd) { bd = dot; best = t; }
-  }
-  return best;
+  // only complete builds are on the list at all; she gets one entry for each, the one
+  // she is facing first (no facing cut: it only ever hid options behind her)
+  return w.def.see.map((j) => WORKS[j]).filter((t) => t && t.stage >= 3)
+    .map((t) => {
+      const dx = t.x - w.x, dz = t.z - w.z, d = Math.hypot(dx, dz) || 1;
+      return { t, dot: (fx * dx + fz * dz) / d };
+    })
+    .sort((a, b) => b.dot - a.dot)
+    .map((o) => o.t);
 }
 // the glass itself: her eye is pinned where she stands, the lens narrows, and the sight
 // starts on the whole work; it stays up until she says Done (no timer)
@@ -8707,6 +8719,7 @@ function addSilBeam(sil, h) {
 }
 // how far a finished model is sunk into the ground, as a share of its height
 const WORK_SINK = { lookout: 0.2 };
+const WORK_LIFT = { belltower: 2.6, chair: 4.0 };   // dark albedo, lifted by daylight
 const WORKS = WORK_DEFS.map((def, i) => {
   const p = workSite(R / 2 + def.dx, R / 2 - WORK_GAP * (i + 1));
   const w = { def, i, x: p.x, z: p.z, stage: Math.max(0, Math.min(3, save.works[i] | 0)) };
@@ -8823,12 +8836,18 @@ function workModel(w) {
         const keep = new Set(w.fx.beam ? [w.fx.beam] : []);
         for (const c of [...w.g.children]) if (!keep.has(c)) w.g.remove(c);
         // flat-colour models bake into one mesh; painted ones keep their own materials and textures
+        const lift = WORK_LIFT[w.def.id] || 1;
         if (ps.some((p) => p.mat && p.mat.map)) {
           const grp = new THREE.Group();
           for (const p of ps) { const mm = new THREE.Mesh(p.geo, p.mat); mm.castShadow = true; grp.add(mm); }
+          // the chair's glTF leaves metallicFactor at its default 1 and has no environment
+          // map to reflect, so its stone came out black: stone is not metal
+          if (lift > 1) for (const m of new Set(ps.map((p) => p.mat))) { m.metalness = 0; m.color.multiplyScalar(lift); }
           w.g.add(grp);
         } else {
-          const m = new THREE.Mesh(bake(ps), packMat());
+          const geo = bake(ps);
+          if (lift > 1) liftCol(geo, lift);
+          const m = new THREE.Mesh(geo, packMat());
           m.castShadow = true;
           w.g.add(m);
         }
@@ -8992,7 +9011,7 @@ function workTick(dt, t) {
       w.farBeam.visible = w.sil.visible && w.stage >= 3 && dayLight < 0.6;
       if (fx.beam) w.farBeam.rotation.y = fx.beam.rotation.y;
     }
-    if (d > 300) continue;                      // out of sight: no animation owed
+    if (d > 300 && !(glassOn && glassOn.dst === w)) continue;   // out of sight: no animation owed
     if (fx.sails && w.stage >= 3) fx.sails.rotation.z += dt * 0.55;
     if (fx.bell) {
       if (fx.ring > 0) fx.ring = Math.max(0, fx.ring - dt * 0.12);
