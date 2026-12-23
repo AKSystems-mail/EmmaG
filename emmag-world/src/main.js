@@ -241,6 +241,11 @@ const skyDome = new THREE.Mesh(
   }),
 );
 skyDome.frustumCulled = false;
+// a ball of sky that writes no depth and is drawn BEFORE every other opaque thing: it stays
+// behind whatever is out there. Left in the default order it was sorted after the ground
+// (later material id) and its r=260 shell passed the depth test against land 300 m out,
+// painting sky over the far world
+skyDome.renderOrder = -1;
 scene.add(skyDome);
 
 // ---------------------------------------------------------------- sky props
@@ -1469,8 +1474,9 @@ const input = { x: 0, y: 0 };
 let camYaw = 0, camPitch = 0.52, introT = -1;
 let lookW = null, lookT = 0;          // Look at a finished work: the camera flies up to its top for a moment
 let glassOn = null, glassG = 0;       // the looking glass: her eye pinned at the platform, aimed at the next finished work
+let flyG = 0;                         // eased 0..1 while the paper plane is up: same far view, shorter fog
+let fogBase = [60, 135];              // the fog pair updateSky last set, before any far view is layered on
 const GLASS_FOV = [2, 36];            // zoom range for the lens
-let fogHold = null;                   // the fog pair to put back when the glass lowers
 let asCat = false;   // "Play as Fluffy": the cat is the player, Emma waits at camp
 let lab = null;      // the puzzle hall, fork-only; built at boot once the land exists
 const giAim = new THREE.Vector3();   // scratch: the giant's chest, for the camera aim
@@ -4670,6 +4676,7 @@ function updateSky() {
   const hi = hillAt(player.position.x, player.position.z);
   scene.fog.far = 135 + Math.min(110, hi * 26);
   scene.fog.near = 60 + Math.min(30, hi * 8);   // 38 m put a pale film over the near field; the island already sits at 60
+  fogBase = [scene.fog.near, scene.fog.far];
   skyBot.copy(skyCol).lerp(cWarm, warm * 0.35);
   skyTop.copy(cNight).lerp(cDay, day).multiplyScalar(0.55);
   skyDome.position.copy(camera.position);
@@ -8082,13 +8089,12 @@ function tick() {
     camera.lookAt(glassT.set(glassOn.eye.x + Math.sin(gy) * Math.cos(gp), glassOn.eye.y + Math.sin(gp), glassOn.eye.z + Math.cos(gy) * Math.cos(gp)));
   }
   glassG += ((glassOn ? 1 : 0) - glassG) * Math.min(1, dt * 6);
+  flyG += ((flying ? 1 : 0) - flyG) * Math.min(1, dt * 3);
   if (glassEl) glassEl.classList.toggle('on', glassG > 0.15);
   const fovT = 58 + ((glassOn ? glassOn.fov : 16) - 58) * glassG;
-  // the sky dome is a 260 m ball that writes colour over anything farther, and the lens
-  // looks 350 m: while it is up the dome grows (just inside the far plane) so the
-  // ground under the far work is not painted over
+  // the lens looks 350 m and the ground reaches out to its fog at 820: the far plane has
+  // to follow, or the sheet is clipped with sky showing behind it
   const farT = 500 + 520 * glassG;
-  skyDome.scale.setScalar(1 + 2.5 * glassG);
   if (Math.abs(camera.fov - fovT) > 0.01 || Math.abs(camera.far - farT) > 1) {
     camera.fov = fovT; camera.far = farT; camera.updateProjectionMatrix();
   }
@@ -8114,11 +8120,12 @@ function tick() {
   pShadow.position.set(player.position.x, gyP + 0.02, player.position.z);
   fShadow.position.set(fluffy.position.x, groundAt(fluffy.position.x, fluffy.position.z, fluffy.position.y) + 0.02, fluffy.position.z);
 
-  // the ground sheet only reaches 160 m from its centre and the next work is 350 m off,
-  // so while the glass is up it grows to cover the view all the way out there (the
-  // pattern is world-space, so stretching it costs nothing)
+  // the ground sheet only reaches 160 m from its centre: the next work is 350 m off and a
+  // plane at 88 m sees the edge at once, so it grows to cover the view (the pattern is
+  // world-space, so stretching it costs nothing)
+  const vf = Math.max(glassG, flyG);
   ground.position.set(glassOn ? glassOn.eye.x : player.position.x, 0, glassOn ? glassOn.eye.z : player.position.z);
-  ground.scale.setScalar(glassOn ? 6 : 1);
+  ground.scale.setScalar(1 + 5 * vf);
   for (const c of clouds) {
     c.position.x += dt * 1.1;
     if (c.position.x - player.position.x > 190) c.position.x -= 380;
@@ -8368,14 +8375,12 @@ function tick() {
   }
 
   if (inIsle && isle) isle.cull(player.position.x, player.position.z, isle.scene.fog.far);
-  // the glass looks 350 m down the road: lift the fog for the shot so the far work resolves
-  if (glassG > 0.01) {
-    if (!fogHold) fogHold = [scene.fog.near, scene.fog.far];
-    scene.fog.near = fogHold[0] + (320 - fogHold[0]) * glassG;
-    scene.fog.far = fogHold[1] + (820 - fogHold[1]) * glassG;
-  } else if (fogHold) {
-    scene.fog.near = fogHold[0]; scene.fog.far = fogHold[1]; fogHold = null;
-  }
+  // the glass looks 350 m down the road, the plane sees 400 m of land: both push the fog
+  // out from whatever updateSky last set (the air is the sky colour, so the land fades
+  // into it and the cut edge of the ground stays hidden)
+  const fN = 170 + 150 * glassG, fF = 430 + 390 * glassG;
+  scene.fog.near = fogBase[0] + (fN - fogBase[0]) * vf;
+  scene.fog.far = fogBase[1] + (fF - fogBase[1]) * vf;
   renderer.render(inIsle ? isle.scene : inCave ? caveScene : scene, camera);
 }
 
