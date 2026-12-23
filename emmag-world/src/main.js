@@ -1847,6 +1847,7 @@ function decorateCamp(c) {
 function packCamp(c) {
   const i = camps.indexOf(c);
   if (i < 0) return;
+  if (save.camps[i] && save.camps[i].work) { toast('This camp belongs to the site — it stays.'); return; }
   if (giftMesh && giftMesh.position.distanceTo(c.g.position) < 4) { scene.remove(giftMesh); giftMesh = null; }
   burst(c.g.position.clone().setY(0.5), 0xd9cbb0, 20, 2.2);
   scene.remove(c.g);
@@ -4289,7 +4290,7 @@ function interact() {
       ]),
       sub('Camp', [
         { label: 'Name this camp', fn: () => nameIt('Name this camp', save.names[`camp${c.i}`], (v) => { save.names[`camp${c.i}`] = v; persist(); toast(v ? `This camp is called ${v}.` : 'Unnamed again.'); }) },
-        { label: 'Pack up this camp', fn: () => packCamp(c) },
+        ...(save.camps[c.i] && save.camps[c.i].work ? [] : [{ label: 'Pack up this camp', fn: () => packCamp(c) }]),
       ]),
     ]);
   } else if (near.kind === 'giant') {
