@@ -1468,7 +1468,7 @@ const input = { x: 0, y: 0 };
 let camYaw = 0, camPitch = 0.52, introT = -1;
 let lookW = null, lookT = 0;          // Look at a finished work: the camera flies up to its top for a moment
 let glassOn = null, glassG = 0;       // the looking glass: her eye pinned at the platform, aimed at the next finished work
-const GLASS_FOV = [8, 36];            // zoom range for the lens
+const GLASS_FOV = [2, 36];            // zoom range for the lens
 let fogHold = null;                   // the fog pair to put back when the glass lowers
 let asCat = false;   // "Play as Fluffy": the cat is the player, Emma waits at camp
 let lab = null;      // the puzzle hall, fork-only; built at boot once the land exists
@@ -4336,7 +4336,7 @@ function interact() {
       const gt = glassAim(w);
       if (gt) openMenu(w.def.name, [
         { label: 'See the top', fn: () => { lookW = w; lookT = 5.5; } },
-        { label: `Looking glass: ${gt.def.name}`, fn: () => startGlass(gt) },
+        { label: `Looking glass: ${gt.def.name}`, fn: () => startGlass(w, gt) },
       ]);
       return;
     }
@@ -8069,7 +8069,8 @@ function tick() {
     // the clear lens is a pixel circle of radius 35vmin; L is that radius as an angle.
     // she may swing the sight until the work is a sliver out of the lens and no further
     const L = Math.atan(Math.tan(glassOn.fov * Math.PI / 360) * 0.7 * Math.min(innerWidth, innerHeight) / innerHeight);
-    const limY = Math.max(0.12 * L, L - 0.7 * glassOn.halfW), limP = Math.max(0.12 * L, L - 0.7 * glassOn.halfV);
+    const limY = Math.max(0.12 * L, Math.abs(L - glassOn.halfW) + 0.15 * glassOn.halfW);
+    const limP = Math.max(0.12 * L, Math.abs(L - glassOn.halfV) + 0.15 * glassOn.halfV);
     glassOn.yaw = clamp(glassOn.yaw, -limY, limY);
     glassOn.pitch = clamp(glassOn.pitch, -limP, limP);
     const gy = glassOn.baseYaw + glassOn.yaw, gp = glassOn.basePitch + glassOn.pitch;
@@ -8570,22 +8571,22 @@ function buildChair(g) {
 const WORK_BUILD = { lighthouse: buildLighthouse, windmill: buildWindmill, bell: buildBellTower, clock: buildClock, tree: buildLookout, chair: buildChair };
 
 const WORK_DEFS = [
-  { id: 'lighthouse', name: 'The Old Lighthouse', camp: 'Lighthouse', top: 'lighthouse', dx: 0, see: [1],
+  { id: 'lighthouse', name: 'The Old Lighthouse', camp: 'Lighthouse', top: 'lighthouse', dx: 0, see: [1], plat: 0.72, rim: 0.25,
     recipe: [[['stone', 16]], [['stone', 10], ['wood', 10]], [['wood', 6], ['stone', 6], ['bloom', 6], ['spark', 3]]],
     done: 'The Old Lighthouse is lit. Its beam sweeps the valley every night.' },
   { id: 'windmill', name: 'The Windmill', camp: 'Windmill', top: 'windmill', dx: 60,
     recipe: [[['wood', 16]], [['wood', 10], ['stone', 10]], [['wood', 6], ['stone', 6], ['bloom', 6], ['spark', 3]]],
     done: 'The Windmill turns. Its sails catch every breeze.' },
-  { id: 'belltower', name: 'The Bell Tower', camp: 'Bell Tower', top: 'bell', dx: -40, see: [1, 3],
+  { id: 'belltower', name: 'The Bell Tower', camp: 'Bell Tower', top: 'bell', dx: -40, see: [1, 3], plat: 0.52, rim: 0.21,
     recipe: [[['stone', 16]], [['stone', 10], ['wood', 10]], [['wood', 6], ['stone', 6], ['bloom', 6], ['spark', 3]]],
     done: 'The Bell Tower stands. The bell rings out across the valley.' },
   { id: 'clocktower', name: 'The Clock Tower', camp: 'Clock Tower', top: 'clock', dx: 30,
     recipe: [[['stone', 16]], [['stone', 10], ['wood', 10]], [['wood', 6], ['stone', 6], ['bloom', 6], ['spark', 3]]],
     done: 'The Clock Tower keeps the real time — look up: it matches her sun.' },
-  { id: 'lookout', name: 'The Lookout Tree', camp: 'Treehouse', top: 'tree', dx: -50, see: [3, 5],
+  { id: 'lookout', name: 'The Lookout Tree', camp: 'Treehouse', top: 'tree', dx: -50, see: [3, 5], plat: 0.6, rim: 0.11,
     recipe: [[['wood', 16]], [['wood', 10], ['bloom', 10]], [['wood', 6], ['stone', 6], ['bloom', 6], ['spark', 3]]],
     done: 'The Lookout Tree is finished. From the room at the top, you can see everything.' },
-  { id: 'chair', name: "The Giant's Chair", camp: 'Giant Chair', top: 'chair', dx: 0, see: [4],
+  { id: 'chair', name: "The Giant's Chair", camp: 'Giant Chair', top: 'chair', dx: 0, see: [4], plat: 0.37, rim: 0.23,
     recipe: [[['stone', 16]], [['stone', 10], ['wood', 10]], [['wood', 6], ['stone', 6], ['bloom', 6], ['spark', 3]]],
     done: "The Giant's Chair is finished. He would have plenty of room." },
 ];
@@ -8609,9 +8610,13 @@ function glassAim(w) {
 }
 // the glass itself: her eye is pinned where she stands, the lens narrows, and the sight
 // starts on the whole work; it stays up until she says Done (no timer)
-function startGlass(t) {
+function startGlass(w, t) {
   lookW = null; lookT = 0;
-  const px = player.position.x, pz = player.position.z, ey = player.position.y + 1.55;
+  // her eye is up on the platform of the work she is standing at (the seat, the room, the
+  // gallery), out at its rim toward what she is looking at
+  const h = w.topY || 45, rim = h * (w.def.rim || 0);
+  const ux = t.x - w.x, uz = t.z - w.z, span = Math.hypot(ux, uz) || 1;
+  const px = w.x + (ux / span) * rim, pz = w.z + (uz / span) * rim, ey = h * (w.def.plat || 0.5) + 1.55;
   const dx = t.x - px, dz = t.z - pz, horiz = Math.hypot(dx, dz) || 1;
   const lo = Math.atan2(-ey, horiz), hi = Math.atan2((t.topY || 45) - ey, horiz);
   glassOn = {
