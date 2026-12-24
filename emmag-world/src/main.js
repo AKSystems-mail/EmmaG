@@ -4472,7 +4472,7 @@ function interact() {
 function updateNear() {
   if (glassOn) {
     near = null;
-    promptEl.hidden = false; promptEl.textContent = glassOn.dst.def.name;
+    promptEl.hidden = true;   // the site name sat right across the lens
     actEl.hidden = false; actEl.textContent = 'Done';
     return;
   }
