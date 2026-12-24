@@ -1344,7 +1344,7 @@ new GLTFLoader().load('/models/emma.glb', (g) => {
   });
   player.userData.clavs = clavs;
   player.userData.elbows = elbows;
-  player.userData.braids = [root.getObjectByName('braidL'), root.getObjectByName('braidR')].filter(Boolean);
+  player.userData.braids = ['braidL', 'braidL2', 'braidL3', 'braidR', 'braidR2', 'braidR3'].map((n) => root.getObjectByName(n)).filter(Boolean);
   player.remove(emmaPrim);
   player.add(root);
   outline(root, 1.04, OUTLINE);
@@ -7867,9 +7867,12 @@ function tick() {
     }
   }
 
-  // the braids trail the stride by a beat, each on its own phase
-  for (let i = 0; i < (player.userData.braids || []).length; i++)
-    player.userData.braids[i].rotation.x = 0.04 + Math.sin(walk - 0.9 - i * 0.4) * 0.13 * Math.min(1, vel / 5);
+  // each braid is a 3-joint chain: the root leads, the mid and the tip trail it
+  // with a growing beat, so the bend runs down the whole braid
+  for (let i = 0; i < (player.userData.braids || []).length; i++) {
+    const k = i % 3, side = i < 3 ? 0 : 1;
+    player.userData.braids[i].rotation.x = 0.015 + Math.sin(walk - 0.9 - side * 0.4 - k * 0.55) * (0.04 + k * 0.035) * Math.min(1, vel / 5);
+  }
 
   // lean into the turn, settle back on stop (under-damped, so it overshoots once)
   const leanT = THREE.MathUtils.clamp(-turnRate * (onIce ? 0.17 : 0.09) * Math.min(1, vel / 4), -0.22, 0.22);
