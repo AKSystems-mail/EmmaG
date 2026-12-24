@@ -5915,11 +5915,14 @@ function buildCave(key, forceKind) {  if (caveRoom && caveKey === key && !forceK
     for (const f of [0.0875, 0.34375, 0.6]) { const [sx, sz] = W(sx0, -46 - effZ * f); solids.push({ x: sx, z: sz, r: 2.1 }); }
   }
   const chest = new THREE.Group();
-  const box = new THREE.Mesh(new THREE.BoxGeometry(0.8, 0.5, 0.5), new THREE.MeshStandardMaterial({ color: 0xc8a24a, metalness: 0.4, roughness: 0.5, flatShading: true }));
-  const lid = new THREE.Mesh(new THREE.BoxGeometry(0.84, 0.14, 0.54), new THREE.MeshStandardMaterial({ color: 0xe6c469, metalness: 0.4, roughness: 0.4, flatShading: true }));
-  lid.position.y = 0.3;
-  box.position.y = 0.25;
-  chest.add(box, lid);
+  if (vaultChest) chest.add(vaultChest.clone());   // shared geometry and material
+  else {
+    const box = new THREE.Mesh(new THREE.BoxGeometry(0.8, 0.5, 0.5), new THREE.MeshStandardMaterial({ color: 0xc8a24a, metalness: 0.4, roughness: 0.5, flatShading: true }));
+    const lid = new THREE.Mesh(new THREE.BoxGeometry(0.84, 0.14, 0.54), new THREE.MeshStandardMaterial({ color: 0xe6c469, metalness: 0.4, roughness: 0.4, flatShading: true }));
+    lid.position.y = 0.3;
+    box.position.y = 0.25;
+    chest.add(box, lid);
+  }
   // cxl / czl are worked out above the wall build, so the rocks could keep off the pocket
   chest.position.set(cxl, K.ledge ? ledgeY(cxl) + 0.02 : 0.02, czl - 46);
   chest.visible = !save.treasure.includes(key);
@@ -6691,6 +6694,14 @@ for (const f of ['vines', 'twine']) new GLTFLoader().load(`/models/${f}.glb`, (g
 
 // the cache chest: the player's own model, merged to a single mesh so a cache is one
 // draw call, lit from its own colours so it reads in cave dark
+// the waterfall room's treasure box: Quaternius chest, wooden with dark metal bands --
+// a different model from the cache chests, so the one real prize looks like one
+let vaultChest = null;
+loadPack('/models/vault_chest.glb', (gl) => {
+  vaultChest = new THREE.Mesh(bake(fitAll(partsOf(gl), 0.5)), new THREE.MeshStandardMaterial({
+    vertexColors: true, flatShading: true, roughness: 0.8, emissive: 0x3a1c0a, emissiveIntensity: 0.35 }));
+});
+
 let cacheChest = null;
 loadPack('/models/cache_chest.glb', (gl) => {
   cacheChest = new THREE.Mesh(bake(fitAll(partsOf(gl), 0.6)), new THREE.MeshStandardMaterial({
