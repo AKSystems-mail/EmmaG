@@ -2346,6 +2346,10 @@ const chordHitsPond = (pd, ax, az, bx, bz) => {
   return Math.hypot(ax + dx * t - pd.x, az + dz * t - pd.z) < pd.r + 0.6;
 };
 function groundAt(x, z, yRef = 1e3) {
+  // the Lookout Tree's balcony: only for feet already up there (yRef), so the cat on the
+  // ground below is not hauled up onto the planks
+  if (onDeck && yRef > DECK.y - 0.6 && x > onDeck.x + DECK.x0 - 0.5 && x < onDeck.x + DECK.x1 + 0.5
+    && z > onDeck.z + DECK.z0 - 0.5 && z < onDeck.z + DECK.z1 + 0.5) return DECK.y;
   if (inIsle) return isle.ground(x, z, yRef);      // the height she is at, so a canopy is a roof
   if (inCave) return caveGround(x, z);
   // highest surface wins, and nothing breaks early: a stone under a bridge used to
@@ -2410,6 +2414,21 @@ const PR = 0.26;
 const PROP_SOLID = [];
 
 function pushOut(x, z) {
+  // the Lookout Tree's balcony: the rail holds her on the planks and the cabin's walls
+  // hold her off the room. Nothing on the ground reaches twenty metres up, so the tree's
+  // own trunk circle (and every other solid) is skipped while she is up there
+  if (onDeck && (arguments[2] || player.position).y > DECK.y - 1.5) {
+    const R = 0.35;
+    let lx = Math.min(Math.max(x - onDeck.x, DECK.x0 + R), DECK.x1 - R);
+    let lz = Math.min(Math.max(z - onDeck.z, DECK.z0 + R), DECK.z1 - R);
+    const [a, b, c, d] = DECK.cab;
+    if (lx > a - R && lx < b + R && lz > c - R && lz < d + R) {
+      // inside the room's footprint: step out through the nearest wall
+      const e = [lx - (a - R), (b + R) - lx, lz - (c - R), (d + R) - lz], k = e.indexOf(Math.min(...e));
+      if (k === 0) lx = a - R; else if (k === 1) lx = b + R; else if (k === 2) lz = c - R; else lz = d + R;
+    }
+    return [onDeck.x + lx, onDeck.z + lz];
+  }
   if (inIsle) return isle.pushOut(x, z, player.position.y);
   if (inCave && caveRoom) {
     const BODY = 0.42;  // her half-width: stop at the rock face, not inside it
@@ -4417,6 +4436,12 @@ function interact() {
     const c = near.c;
     c.glow.intensity = 2.2;
     if (gateSeen.has('c' + c.key)) enterCave(c); else caveGate(c);
+  } else if (near.kind === 'deck') {
+    const w = onDeck;
+    openMenu(w.def.name, [
+      ...glassAims(w).map((t) => ({ label: `Looking glass: ${t.def.name}`, fn: () => startGlass(w, t) })),
+      { label: 'Climb down', fn: climbDown },
+    ]);
   } else if (near.kind === 'work') {
     const w = near.w;
     if (w.stage >= 3) {
@@ -4425,6 +4450,9 @@ function interact() {
       if (w.fx.ring !== undefined) w.fx.ring = 1;
       lookW = w; lookT = 5.5;
       toast(w.def.done, 4200); sfx.chime();
+      // the tree is the one work you look FROM: the glasses wait for her up on the balcony
+      // (only once the tree model is in: the balcony is its gallery, not the built shape)
+      if (w.def.id === 'lookout' && w.modelDone) { openMenu(w.def.name, [{ label: 'Climb up', fn: () => climbUp(w) }]); return; }
       // with a glass to look through she picks: the top of the work, or down the road at the next one
       const gts = glassAims(w);
       const ring = w.def.id === 'belltower' ? [{ label: 'Ring the bell', fn: () => ringBell(w) }] : [];
@@ -4477,6 +4505,14 @@ function updateNear() {
     return;
   }
   if (lab && lab.cur) { near = null; promptEl.hidden = true; actEl.hidden = true; return; }
+  if (onDeck) {
+    // up on the balcony the only thing to do is look: pick a glass, or climb back down
+    near = { kind: 'deck' };
+    promptEl.hidden = false; actEl.hidden = false;
+    promptEl.textContent = onDeck.def.name;
+    actEl.textContent = 'Look';
+    return;
+  }
   if (inIsle) {
     const dr = isle.door;
     if (dr && Math.hypot(player.position.x - (dr.x + 0.5), player.position.z - (dr.z + 0.5)) < 2.2) {
@@ -8182,9 +8218,15 @@ function tick() {
   camRay.set(lookAt, off);
   // meshes only: hidden sprites (glow worms, mist) still raycast, and one parked
   // in mid-air was pulling the camera in to arm's length in the middle of a room
-  const hit = inCave
+  let hit = inCave
     ? (caveRoom ? camRay.intersectObject(caveRoom.g, true).find((h) => h.object.isMesh) : null)
     : camRay.intersectObjects(CAM_SOLID, false)[0];
+  // up on the balcony the tree's own model is what gets in the camera's way: the cabin,
+  // the trunk, the boughs. Without it the camera sits inside the room at half the angles
+  if (onDeck) {
+    const h2 = camRay.intersectObject(onDeck.g, true).find((h) => h.object.isMesh);
+    if (h2 && (!hit || h2.distance < hit.distance)) hit = h2;
+  }
   const wantD = hit && hit.distance < cDist ? Math.max(asCat ? 0.45 : 1.4, hit.distance - 0.5) : cDist;
   camNear += (wantD - camNear) * Math.min(1, dt * (wantD < camNear ? 16 : 4));
   // squeezed into a doorway the camera has nowhere to stand, so aim over her head
@@ -8753,7 +8795,13 @@ function startGlass(w, t) {
   // gallery), out at its rim toward what she is looking at
   const h = w.topY || 45, rim = h * (w.def.rim || 0);
   const ux = t.x - w.x, uz = t.z - w.z, span = Math.hypot(ux, uz) || 1;
-  const px = w.x + (ux / span) * rim, pz = w.z + (uz / span) * rim, ey = h * (w.def.plat || 0.5) + 1.55;
+  let px = w.x + (ux / span) * rim, pz = w.z + (uz / span) * rim, ey = h * (w.def.plat || 0.5) + 1.55;
+  // from the balcony the eye is at her height, out at the rail on the side the site is
+  // on: standing on the far side, the cabin would fill the lens
+  if (onDeck === w) {
+    const k = Math.min((ux > 0 ? DECK.x1 : DECK.x0) / (ux || 1e-6), (uz > 0 ? DECK.z1 : DECK.z0) / (uz || 1e-6)) * 0.9;
+    px = w.x + ux * k; pz = w.z + uz * k; ey = DECK.y + 1.55;
+  }
   const dx = t.x - px, dz = t.z - pz, horiz = Math.hypot(dx, dz) || 1;
   const lo = Math.atan2(-ey, horiz), hi = Math.atan2((t.topY || 45) - ey, horiz);
   glassOn = {
@@ -8769,6 +8817,38 @@ function exitGlass() {
   if (!glassOn) return;
   glassOn = null;
   player.visible = true;
+}
+// The Lookout Tree's balcony: the finished tree model already carries a railed gallery
+// round the cabin, so the deck is measured off the model, not built here. Numbers are
+// game units around the work's centre: floor top, the gallery's square, the cabin box.
+const DECK = { y: 20.35, x0: -5.35, x1: 4.95, z0: -4.95, z1: 5.35, cab: [-2.3, 2.15, -3.85, 3.85] };
+let onDeck = null;
+function climbUp(w) {
+  if (onDeck || !w || w.stage < 3) return;
+  $('#fade').classList.add('on');
+  promptEl.hidden = true; actEl.hidden = true; near = null;
+  setTimeout(() => {
+    onDeck = w; bumpX = bumpZ = 0; bridgeY = DECK.y;   // the walk tick writes y from the last frame's floor
+    lookW = null; lookT = 0;   // the base's 5.5 s look-at would swing the camera back to the ground
+    player.position.set(w.x - 3.8, DECK.y, w.z);
+    player.rotation.y = Math.PI / 2;   // turned toward the cabin
+    camYaw = -Math.PI / 2; camPitch = 0.14;
+    $('#fade').classList.remove('on');
+    toast('Up the ladder, on the balcony');
+  }, 300);
+}
+function climbDown() {
+  const w = onDeck;
+  if (!w) return;
+  $('#fade').classList.add('on');
+  promptEl.hidden = true; actEl.hidden = true; near = null;
+  setTimeout(() => {
+    onDeck = null; bridgeY = 0;
+    player.position.set(w.x, 0, w.z + w.solid.r + 2.6);
+    player.rotation.y = Math.PI;
+    camYaw = 0; camPitch = 0.12;
+    $('#fade').classList.remove('on');
+  }, 300);
 }
 const WORK_GAP = 350;
 const WORK_SOLID = [2.2, 5.5, 6.5, 7.5];
@@ -9663,6 +9743,9 @@ if (DBG) window.__w = {
   ringBell: () => ringBell(WORKS[2]),
   glass: () => ({ at: lookW && lookW.def.id, see: glassOn && glassOn.dst.def.id, t: +lookT.toFixed(2), g: +glassG.toFixed(2), fov: +camera.fov.toFixed(1), fog: +scene.fog.far.toFixed(0), lens: glassEl.classList.contains('on'), yaw: glassOn ? +glassOn.yaw.toFixed(3) : 0, pitch: glassOn ? +glassOn.pitch.toFixed(3) : 0 }),
   workSet: (i, st) => { const w = WORKS[i]; w.stage = Math.max(0, Math.min(3, st)); save.works[i] = w.stage; applyWork(w); persist(); return w.stage; },
+  deck: () => (onDeck ? { id: onDeck.def.id, y: DECK.y, at: [+player.position.x.toFixed(2), +player.position.y.toFixed(2), +player.position.z.toFixed(2)], near: near && near.kind } : null),
+  climbUp: () => climbUp(WORKS.find((w) => w.def.id === 'lookout')),
+  climbDown: () => climbDown(),
   workFill: () => { for (const r of Object.keys(save.res)) save.res[r] = Math.max(save.res[r], 60); hud(); persist(); return save.res; },
   workTap: () => { interact(); return !!gate; },
   gateAns: () => { if (!gate) return null; const a = gate.p.answer; const el = [...chEl.querySelectorAll('button')].find((b) => b.textContent === String(a)); if (!el) return { err: 'no button', a }; const q = gate.p.q; answer(a, el); return { q, a }; },
