@@ -1319,11 +1319,12 @@ new GLTFLoader().load('/models/emma.glb', (g) => {
     clav.position.copy(arm.position);
     arm.position.set(0, 0, 0);
     chest.add(clav); clav.add(arm);
+    const el = new THREE.Group(); arm.add(el);
     if (upper) {
       const bb = upper.geometry.boundingBox || (upper.geometry.computeBoundingBox(), upper.geometry.boundingBox);
       const r = Math.max(bb.max.x - bb.min.x, bb.max.z - bb.min.z) / 2;
       const half = Math.abs(bb.max.y - bb.min.y) / 2;
-      const el = new THREE.Group(); el.position.set(0, -half, 0); arm.add(el);
+      el.position.set(0, -half, 0);
       // two capsules that share the elbow pivot. Each one runs a full radius PAST
       // the pivot so the joint is cylinder-on-cylinder: caps that merely meet leave
       // a waist (the "two sausage links" look).
