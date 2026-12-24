@@ -1290,11 +1290,12 @@ for (const c of [...player.children]) emmaPrim.add(c);
 player.add(emmaPrim);
 player.position.set(save.x, 0, save.z);
 scene.add(player);
-outline(player, 1.055, new THREE.MeshBasicMaterial({ color: 0xff80ff, side: THREE.BackSide }));  // neon pink rim
+player.traverse((o) => { if (o.isMesh && o.material?.isMeshToonMaterial) o.material.userData.rim = false; });
+outline(player, 1.04, OUTLINE);
 new GLTFLoader().load('/models/emma.glb', (g) => {
   const root = g.scene;
   root.rotation.y = Math.PI;                       // Blender +Y faces -Z in glTF; the game walks +Z
-  root.traverse((m) => { if (m.isMesh) { m.material = toon({ color: m.material.color.getHex() }); m.castShadow = true; } });
+  root.traverse((m) => { if (m.isMesh) { m.material = toon({ color: m.material.color.getHex() }); m.material.userData.rim = false; m.castShadow = true; } });
   const armL = root.getObjectByName('armL'), armR = root.getObjectByName('armR');
   const legL = root.getObjectByName('legL'), legR = root.getObjectByName('legR');
   if (!armL || !armR || !legL || !legR) return;     // bad asset -> quietly stay on the primitives
@@ -1343,7 +1344,7 @@ new GLTFLoader().load('/models/emma.glb', (g) => {
   player.userData.elbows = elbows;
   player.remove(emmaPrim);
   player.add(root);
-  outline(root, 1.055, new THREE.MeshBasicMaterial({ color: 0xff80ff, side: THREE.BackSide }));
+  outline(root, 1.04, OUTLINE);
   window.__emma = root;
 }, undefined, (e) => console.warn('emma.glb', e));
 const pShadow = shadowBlob(1.25);

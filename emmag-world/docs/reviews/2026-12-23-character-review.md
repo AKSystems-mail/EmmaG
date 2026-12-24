@@ -90,6 +90,12 @@ but the bow, the hem trim and the socks still separate the silhouette from the g
 - Animation/pose work (walk is a pivot with 0.6× arm counter-swing; legs are IK-scaled).
 - LOD, textures, face swaps, a custom outline shader, particle sparkles.
 
+## Outcome
+
+Pass 2 shipped in v365 (owner picked it over holding): ink outline at 1.04 + `rim = false` on her
+materials, both the glb path and the primitive fallback. Pass 3 (refined model) was held; the owner
+wants the braids-and-pink-streaks direction from the reference kept and the purple dress kept.
+
 ## Open questions for the owner
 
 1. Purple dress + pink bow stays, or move her toward the braids / pink-streak reference?
