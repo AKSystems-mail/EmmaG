@@ -64,6 +64,9 @@ export class Sound {
     lp.connect(this.wet); this.wet.connect(this.master);
     this.next = this.ctx.currentTime + 0.15;
     this.timer = setInterval(() => this.schedule(), 90);
+    // the recorded church bell (Universfield, CC-BY); the synth toll stays the fallback
+    fetch('audio/bell.mp3').then((r) => r.ok ? r.arrayBuffer() : Promise.reject(r.status))
+      .then((b) => this.ctx.decodeAudioData(b)).then((b) => { this.bellBuf = b; }).catch(() => {});
   }
 
   setEcho(on) {
@@ -173,9 +176,15 @@ export class Sound {
   unlock() { [0, 4, 7, 12].forEach((s, i) => setTimeout(() => this.blip(hz(s + 12), 0.4, 'triangle', 0.18), i * 90)); }
   restore() { [0, 7, 12, 16].forEach((s) => this.blip(hz(s), 1.6, 'sine', 0.1)); }
   chime() { [12, 16, 19].forEach((s, i) => setTimeout(() => this.blip(hz(s), 1.2, 'sine', 0.09), i * 140)); }
-  // a tower bell toll: one strike with inharmonic partials, the hum outlasting the strike
+  // the tower bell: the recorded toll if it has loaded, else one strike of synth partials
   bell() {
     if (!this.ctx || this.muted) return;
+    if (this.bellBuf) {
+      const s = this.ctx.createBufferSource(), g = this.ctx.createGain();
+      s.buffer = this.bellBuf; g.gain.value = 1.3;   // master is 0.42: a real bell should land near full scale
+      s.connect(g).connect(this.master); s.start();
+      return;
+    }
     const at = this.t + 0.01, f = 286;
     [[1, 0.16, 3.2], [2.4, 0.09, 1.8], [3.0, 0.06, 1.2], [4.2, 0.04, 0.8], [5.4, 0.03, 0.5]]
       .forEach(([r, v, d]) => this.tone(f * r, at, d, v, 'sine', 2600));
