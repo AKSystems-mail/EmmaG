@@ -11,6 +11,9 @@ Passes:
 
 Cost: pass 2 $0.80, pass 3 $0.42. Wall time ~4 min each.
 
+**Status (v378):** items 1–4 fixed, plus `pondExtras` cleanup (part of 3) and the cell-scan reorder (pond before
+landmark). Items 5–19 open.
+
 No blockers: nothing crashes or loses the whole save on a realistic path. Two things a 7-year-old hits
 in a normal session (double-tap on a right answer, walking while a modal is open) are the top of the list.
 

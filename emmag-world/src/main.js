@@ -1562,7 +1562,7 @@ addEventListener('pointermove', (e) => {
 });
 const endDrag = (e) => {
   pts.delete(e.pointerId);
-  if (drag?.mode === 'stick') { input.x = 0; input.y = 0; stickEl.style.display = 'none'; }
+  if (drag?.mode === 'stick' && drag.id === e.pointerId) { input.x = 0; input.y = 0; stickEl.style.display = 'none'; }
   if (drag?.mode === 'pinch' && pts.size >= 2) return;
   // a tap on the world is the same as tapping the name tag: a still finger on a
   // pickup or the rowboat acts.  only for things a stray tap can undo.
@@ -1698,10 +1698,16 @@ function makeLandmark(rx, rz) {
   return lm;
 }
 
+// the cell scan only ever walks the 3x3 around her, so "far" is measured in cells:
+// the old 2.6 R distance test was never reached and nothing ever unloaded
+const farCell = (rx, rz) => Math.abs(rx - Math.floor(player.position.x / R)) > 1
+  || Math.abs(rz - Math.floor(player.position.z / R)) > 1;
+
 function ensureRegion(rx, rz) {
   const k = `${rx},${rz}`;
   for (const [key, lm] of landmarks) {
-    if (Math.abs(lm.x - player.position.x) > R * 2.2 || Math.abs(lm.z - player.position.z) > R * 2.2) {
+    const [lrx, lrz] = key.split(',').map(Number);
+    if (farCell(lrx, lrz)) {
       scene.remove(lm.group);
       landmarks.delete(key);
     }
@@ -1772,10 +1778,9 @@ function makeFriend(c) {
 
 function ensureFriends(px, pz) {
   for (const c of CAST) {
-    const d = Math.hypot((c.rx + 0.5) * R - px, (c.rz + 0.5) * R - pz);
     const f = friends.get(c.name);
-    if (d < R * 2.2 && !f) makeFriend(c);
-    if (d > R * 2.6 && f) { scene.remove(f.g); friends.delete(c.name); }
+    if (!farCell(c.rx, c.rz) && !f) makeFriend(c);
+    if (f && farCell(c.rx, c.rz)) { scene.remove(f.g); friends.delete(c.name); }
   }
 }
 
@@ -2276,9 +2281,13 @@ function makePond(pd) {
 function ensurePond(rx, rz) {
   const k = `${rx},${rz}`;
   const pd = ponds.get(k);
-  const d = Math.hypot((rx + 0.5) * R - player.position.x, (rz + 0.5) * R - player.position.z);
-  if (d > R * 2.6 && pd) { scene.remove(pd.group); ponds.delete(k); return; }
-  if (d < R * 2.2 && !pd && !pondSkip.has(k)) {
+  if (pd && farCell(rx, rz)) {
+    scene.remove(pd.group);
+    if (pd.extra) scene.remove(pd.extra);   // pondExtras adds its own group to the scene
+    ponds.delete(k);
+    return;
+  }
+  if (!pd && !pondSkip.has(k) && !farCell(rx, rz)) {
     const fresh = pondFor(rx, rz);
     let blocked = false;
     if (fresh) {
@@ -4277,8 +4286,10 @@ function renderGate() {
 }
 
 function answer(v, btn) {
+  if (!gate || gate.done) return;   // a second tap inside the 420 ms delay
   const p = gate.p;
   if (v === p.answer) {
+    gate.done = true;
     btn.classList.add('right');
     // three first-try answers in a row promote one level, three misses in a row
     // step back one, both silently
@@ -5131,9 +5142,8 @@ function hillCairn(g, f) {
 
 function ensureHill(rx, rz) {
   const k = `${rx},${rz}`, h = hills.get(k);
-  const d = Math.hypot((rx + 0.5) * R - player.position.x, (rz + 0.5) * R - player.position.z);
-  if (d > R * 2.6 && h) { scene.remove(h.g); hills.delete(k); return; }
-  if (d < R * 2.2 && !h) {
+  if (h && farCell(rx, rz)) { scene.remove(h.g); hills.delete(k); return; }
+  if (!h && !farCell(rx, rz)) {
     const f = hillFor(rx, rz);
     if (!f) return;
     const g = new THREE.Group();
@@ -5219,9 +5229,8 @@ const dirtTex = (() => {
 
 function ensureCave(rx, rz) {
   const k = `${rx},${rz}`, c = caves.get(k);
-  const d = Math.hypot((rx + 0.5) * R - player.position.x, (rz + 0.5) * R - player.position.z);
-  if (d > R * 2.6 && c) { scene.remove(c.g); caves.delete(k); return; }
-  if (d < R * 2.2 && !c) {
+  if (c && farCell(rx, rz)) { scene.remove(c.g); caves.delete(k); return; }
+  if (!c && !farCell(rx, rz)) {
     const f = caveFor(rx, rz);
     if (!f) return;
     const g = new THREE.Group();
@@ -7692,7 +7701,8 @@ function tick() {
   if (keys.has('s') || keys.has('arrowdown')) my += 1;
   if (keys.has('a') || keys.has('arrowleft')) mx -= 1;
   if (keys.has('d') || keys.has('arrowright')) mx += 1;
-  if (asleep || bigOpen || gate || riding || flying || !$('#paint').hidden || lab?.cur) { mx = 0; my = 0; }
+  if (asleep || bigOpen || gate || riding || flying || lab?.cur
+      || !$('#paint').hidden || !$('#namebox').hidden || !$('#tp').hidden || !$('#bookpanel').hidden) { mx = 0; my = 0; }
   if (fishing || mini || skipStone) {
     if (Math.hypot(mx, my) > 0.2) { if (fishing) dropFish(); if (mini) { mini = null; $('#mini').hidden = true; } }
     mx = 0; my = 0;
@@ -8284,10 +8294,10 @@ function tick() {
     const rx = Math.floor(player.position.x / R), rz = Math.floor(player.position.z / R);
     let newPond = false;
     for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) {
+      if (ensurePond(rx + dx, rz + dz)) newPond = true;   // before region: spot() checks inWater
       ensureRegion(rx + dx, rz + dz);
       ensureHill(rx + dx, rz + dz);
       ensureCave(rx + dx, rz + dz);
-      if (ensurePond(rx + dx, rz + dz)) newPond = true;
     }
     if (newPond) rebuild();
     // keep one critter pair per region, capped
