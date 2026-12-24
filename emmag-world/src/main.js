@@ -1319,21 +1319,22 @@ new GLTFLoader().load('/models/emma.glb', (g) => {
     clav.position.copy(arm.position);
     arm.position.set(0, 0, 0);
     chest.add(clav); clav.add(arm);
-    const el = new THREE.Group(); el.position.set(0, -0.22, 0); arm.add(el);
     if (upper) {
-      // two capsules that share the elbow pivot, each keeping its own round cap:
-      // squashing one capsule in half pinched both ends to a point and no amount
-      // of joint ball hides the waist, so build the halves instead
       const bb = upper.geometry.boundingBox || (upper.geometry.computeBoundingBox(), upper.geometry.boundingBox);
       const r = Math.max(bb.max.x - bb.min.x, bb.max.z - bb.min.z) / 2;
       const half = Math.abs(bb.max.y - bb.min.y) / 2;
-      const g2 = new THREE.CapsuleGeometry(r, Math.max(0.02, half - 2 * r), 4, 10);
+      const el = new THREE.Group(); el.position.set(0, -half, 0); arm.add(el);
+      // two capsules that share the elbow pivot. Each one runs a full radius PAST
+      // the pivot so the joint is cylinder-on-cylinder: caps that merely meet leave
+      // a waist (the "two sausage links" look).
+      const H = half + r + 0.01;
+      const g2 = new THREE.CapsuleGeometry(r, Math.max(0.02, H - 2 * r), 4, 10);
       upper.geometry = g2;
-      upper.scale.setScalar(1); upper.position.set(0, -half / 2, 0);
+      upper.scale.setScalar(1); upper.position.set(0, -H / 2, 0);
       const fore = new THREE.Mesh(g2, upper.material);
       fore.castShadow = upper.castShadow;
-      fore.userData.outlineK = 1.035;   // thinner hull: two full rims made a ring at the elbow
-      fore.position.set(0, -half / 2, 0);
+      fore.userData.outlineK = 1.02;   // thin hull: the elbow is inside the upper arm, so no ring
+      fore.position.set(0, -half + H / 2, 0);
       el.add(fore);
       if (hand) hand.position.y += half;
     }
