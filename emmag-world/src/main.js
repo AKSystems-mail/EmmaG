@@ -5870,7 +5870,13 @@ function buildCave(key, forceKind) {  if (caveRoom && caveKey === key && !forceK
   dv.add(boat);
 
   // a small spring in the first hall, the way the cave used to open
-  if (pond) {
+  if (pond && pondProto) {
+    const m = pondProto.scene.clone(true);     // shared geometry, textures, material
+    m.scale.setScalar((pond.r * 2) / pondProto.w);
+    // water surface sits 5.6% of the radius above the model's base; put it at y 0.05
+    m.position.set(pond.x, 0.05 - pond.r * 0.056, pond.z);
+    g.add(m);
+  } else if (pond) {
   const pwater = new THREE.Mesh(new THREE.CircleGeometry(pond.r, 26),
     new THREE.MeshStandardMaterial({ color: 0x2f7ba6, emissive: 0x0d2436, roughness: 0.14, metalness: 0.4 }));
   pwater.rotation.x = -Math.PI / 2;
@@ -6700,6 +6706,12 @@ let vaultChest = null;
 loadPack('/models/vault_chest.glb', (gl) => {
   vaultChest = new THREE.Mesh(bake(fitAll(partsOf(gl), 0.5)), new THREE.MeshStandardMaterial({
     vertexColors: true, flatShading: true, roughness: 0.8, emissive: 0x3a1c0a, emissiveIntensity: 0.35 }));
+});
+
+// the cave spring: water, rock rim, pads and lilies in one textured mesh
+let pondProto = null;
+loadPack('/models/cave_pond.glb', (gl) => {
+  pondProto = { scene: gl.scene, w: new THREE.Box3().setFromObject(gl.scene).getSize(new THREE.Vector3()).x };
 });
 
 let cacheChest = null;
